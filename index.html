@@ -18,7 +18,6 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 system-ui,-ap
 .top .row{display:flex;gap:8px;align-items:center;max-width:560px;margin:0 auto}
 .top .ttl{font-weight:700;font-size:17px;flex:1}
 .top .ttl small{display:block;font-weight:400;font-size:11px;color:var(--mute);white-space:nowrap}
-.top input[type=date]{width:150px;flex:none;font-size:15px;padding:6px 8px}
 .hdr{display:flex;gap:10px;align-items:flex-end;justify-content:space-between;max-width:560px;margin:8px auto 0}
 .opn{border:0;background:var(--bg);border-radius:12px;padding:7px 11px;text-align:left;color:var(--ink);min-width:0}
 .opn span,.bal span{display:block;font-size:11px;color:var(--mute)}
@@ -94,6 +93,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px 0}
 .sheet tr.deal td{background:rgba(31,79,216,.05)}
 .sheet .tag{font-size:10px;padding:1px 6px;border-radius:999px;background:var(--bg);color:var(--mute);margin-left:4px;letter-spacing:.04em}
 .big{font-size:15px}
+.dt{font-size:14px;font-weight:600;background:var(--bg);border-radius:12px;padding:9px 12px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .gear{border:0;background:var(--bg);color:var(--ink);border-radius:12px;width:38px;height:38px;font-size:19px;flex:none}
 .lockrow{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line)}
 .lockrow b{font-variant-numeric:tabular-nums}
@@ -102,7 +102,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px 0}
 </head>
 <body>
 <div class="nudge" id="nudge"></div>
-<div class="top"><div class="row"><div class="ttl">Crown<small id="topsub"></small></div><input type="date" id="date"><button class="gear" data-act="settings" aria-label="Settings">&#9881;</button></div>
+<div class="top"><div class="row"><div class="ttl">Crown<small id="topsub"></small></div><div class="dt" id="date" title="The date is locked. Change it in the Day tab."></div><button class="gear" data-act="settings" aria-label="Settings">&#9881;</button></div>
 <div id="aedHead"><div class="hdr"><div class="opn"><span>Opening cash AED</span><b id="opn"></b></div><div class="bal"><span id="ballab">Cash in hand now</span><b id="bal"></b></div></div>
 <div class="sub"><span>OUT <b class="oo" id="tout"></b></span><span>IN <b class="ii" id="tin"></b></span><span id="cnt"></span></div></div>
 <div class="oldday" id="oldday"></div></div>
@@ -549,10 +549,10 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-15.3';
+var APP_VERSION='2026-12-15.4';
 var KEY='crown.v1';
 var S=loadState();
-var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
+var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function loadState(){try{var s=localStorage.getItem(KEY);if(s){var r=importJSON(s);if(r.ok)return r.ok}}catch(e){}return newState()}
@@ -619,7 +619,7 @@ function aedDay(d){
 /* ----- top, nudge ----- */
 function renderTop(){
   var d=aedDay(V.date),today=todayDubai();
-  $('date').value=V.date;
+  $('date').textContent='\uD83D\uDD12 '+fd(V.date);
   $('opn').textContent=money(d.open,'AED');
   var b=$('bal');b.textContent=money(d.close,'AED');b.style.color=d.close<0?'var(--bad)':'';
   $('ballab').textContent=V.date===today?'Cash in hand now (AED)':'Closing cash (AED)';
@@ -647,11 +647,12 @@ function render(keep){
   if(V.tab==='deals')$('msg').value=V.msg;
   window.scrollTo(0,keep?y:0)
 }
+function sheetTitle(){return(V.date===todayDubai()?'Today\'s sheet':'Sheet')+' · '+esc(fd(V.date))}
 function delBtn(gid){return'<button data-act="delgrp" data-v="'+esc(gid)+'">del</button>'}
 
 /* ----- AED cash book ----- */
-function aedSheet(day){
-  if(!day.rows.length)return'<div class="mute">No entries for '+esc(fd(V.date))+' yet.</div><table class="sheet" style="margin-top:8px"><tr class="sum"><td>Opening</td><td class="n">'+money2(day.open,'AED')+'</td></tr><tr class="tot"><td>Closing cash</td><td class="n">'+money2(day.close,'AED')+'</td></tr></table>';
+function aedSheet(day,dt){
+  if(!day.rows.length)return'<div class="mute">No entries for '+esc(fd(dt||V.date))+' yet.</div><table class="sheet" style="margin-top:8px"><tr class="sum"><td>Opening</td><td class="n">'+money2(day.open,'AED')+'</td></tr><tr class="tot"><td>Closing cash</td><td class="n">'+money2(day.close,'AED')+'</td></tr></table>';
   var h='<div class="scroll"><table class="sheet"><tr><th>#</th><th>Code / narration</th><th class="n">OUT</th><th class="n">IN</th><th></th></tr>';
   day.rows.forEach(function(m,i){
     var b=S.blocks.filter(function(x){return x.id===m.grp})[0],cash=b&&b.type==='aedcash',code,narr;
@@ -673,7 +674,7 @@ function renderAed(){
    +'<label class="l">Amount (AED)</label><input type="number" inputmode="decimal" id="aedAmt" value="'+esc(d.amt||'')+'">'
    +'<div style="height:10px"></div><button class="btn" data-act="aedsave">Add entry</button>';
   return card('aedNew','New entry',form,true)
-   +card('aedSheet','Today\'s sheet · '+esc(fd(V.date)),aedSheet(day),true)
+   +card('aedSheet',sheetTitle(),aedSheet(day),true)
    +card('aedWhere','Where cash is · '+esc(fd(V.date)),whereBody(),false)
    +card('aedPic','Send cash book picture','<button class="btn sec" data-act="sheetimg">Share picture of this day</button>',false)
 }
@@ -725,8 +726,8 @@ function whereInput(t){
   else if(t.id==='wh_on')w.on=t.value;else w.oa=t.value;
   save();var r=$('whRes');if(r)r.innerHTML=whereResHtml()
 }
-function whereNote(){
-  var w=S.where[V.date];if(!whereHas(w))return'';
+function whereNote(dt){
+  var w=S.where[dt||V.date];if(!whereHas(w))return'';
   var it=[];Object.keys(w.p||{}).forEach(function(k){var v=+String(w.p[k]).replace(/,/g,'')||0;if(v)it.push(k+' '+money2(v,'AED'))});
   var oa=+String(w.oa||'').replace(/,/g,'')||0;if(oa)it.push('Others'+(String(w.on||'').trim()?' ('+String(w.on).trim()+')':'')+' '+money2(oa,'AED'));
   return'Cash kept: '+it.join(' · ')
@@ -750,8 +751,8 @@ function inrDay(d){
   var o=0,i=0;list.forEach(function(p){if(p.dir==='out')o+=p.amt;else i+=p.amt});
   return{rows:list,out:r2(o),inn:r2(i)}
 }
-function inrSheet(day){
-  if(!day.rows.length)return'<div class="mute">No INR entries for '+esc(fd(V.date))+' yet.</div>';
+function inrSheet(day,dt){
+  if(!day.rows.length)return'<div class="mute">No INR entries for '+esc(fd(dt||V.date))+' yet.</div>';
   var h='<div class="scroll"><table class="sheet"><tr><th>#</th><th>Account / narration</th><th class="n">OUT</th><th class="n">IN</th><th></th></tr>',seen={};
   day.rows.forEach(function(p,i){
     var first=!seen[p.grp];seen[p.grp]=1;
@@ -768,7 +769,7 @@ function renderInr(){
    +'<label class="l">Narration</label>'+narrChips(['Received via Aman','Paid via Aman','Part payment','Full settlement'],'inrNarr')+'<input type="text" id="inrNarr" value="'+esc(d.narr||'')+'" placeholder="Optional">'
    +'<label class="l">Amount (INR), same on both lines</label><input type="number" inputmode="decimal" id="inrAmt" value="'+esc(d.amt||'')+'">'
    +'<div style="height:10px"></div><button class="btn" data-act="inrsave">Add entry</button>';
-  return card('inrNew','New INR entry',form,true)+card('inrSheet','Today\'s sheet · '+esc(fd(V.date)),inrSheet(day),true)
+  return card('inrNew','New INR entry',form,true)+card('inrSheet',sheetTitle(),inrSheet(day),true)
 }
 function inrSave(){
   var o={date:V.date,outAcct:$('inrOut').value,inAcct:$('inrIn').value,amt:$('inrAmt').value,narr:$('inrNarr').value.trim()};
@@ -798,7 +799,7 @@ function renderDeals(){
    +'<div class="two" style="margin-top:8px"><button class="btn" data-act="readmsg">Read message</button><button class="btn sec" data-act="clearmsg">Clear</button></div>';
   return card('dealMsg','Boss\'s deal message',paste,true)
    +'<div id="prev"></div>'
-   +card('dealToday','Today\'s deals · '+esc(fd(V.date)),dealRows(today),true)
+   +card('dealToday',(V.date===todayDubai()?'Today\'s deals':'Deals')+' · '+esc(fd(V.date)),dealRows(today),true)
    +(earlier.length?card('dealOld','Earlier deals',dealRows(earlier),false):'')
 }
 function rowMsgs(P,L){
@@ -996,10 +997,32 @@ function shareCanvas(c,name){
 
 /* ----- Day ----- */
 function monthOf(d){return d.slice(0,7)}
+function daysList(){
+  var set={};
+  S.blocks.forEach(function(b){set[b.date]=1});S.post.forEach(function(p){set[p.date]=1});S.moves.forEach(function(m){set[m.date]=1});
+  var ds=Object.keys(set).sort().reverse().slice(0,60);
+  if(!ds.length)return'<div class="mute">No posted days yet.</div>';
+  return'<div class="scroll"><table class="sheet"><tr><th>Date</th><th>Entries</th><th class="n">AED cash</th><th></th></tr>'+ds.map(function(dt){
+    var n=S.blocks.filter(function(b){return b.date===dt}).length,c=aedDay(dt).close;
+    return'<tr><td><b>'+esc(fd(dt))+'</b></td><td>'+n+'</td><td class="n">'+money2(c,'AED')+'</td><td class="act"><button data-act="dayview" data-v="'+dt+'">'+(V.dayView===dt?'Viewing':'View')+'</button></td></tr>'
+  }).join('')+'</table></div>'
+}
+function dayViewCard(dt){
+  var a=aedDay(dt),ni=inrDay(dt),deals=S.blocks.filter(function(b){return(b.type==='div'||b.type==='mul')&&b.date===dt}).sort(function(x,y){return x.at-y.at});
+  var h='<div class="two"><div class="box"><label>Opening cash</label><b>'+money2(a.open,'AED')+'</b></div><div class="box"><label>Closing cash</label><b>'+money2(a.close,'AED')+'</b></div></div>'
+   +'<h2 style="margin:12px 0 6px">AED cash book</h2>'+aedSheet(a,dt)
+   +'<h2 style="margin:12px 0 6px">INR cash book</h2>'+inrSheet(ni,dt)
+   +'<h2 style="margin:12px 0 6px">Deals</h2>'+dealRows(deals)
+   +(whereNote(dt)?'<div class="mute" style="margin-top:10px">'+esc(whereNote(dt))+'</div>':'')
+   +'<div class="mute" style="margin-top:10px">To change an entry, delete it here (it asks first) and enter it again after reopening the day.</div>'
+   +'<div class="two" style="margin-top:10px"><button class="btn sec" data-act="dayclose">Close view</button><button class="btn" data-act="reopen" data-v="'+dt+'">Reopen this day</button></div>';
+  return card('dyView','Day view · '+esc(fd(dt)),h,true)
+}
 function renderDay(){
   var d=V.date,ym=monthOf(d),pt=profitTotals(S,ym+'-01',ym+'-31'),pd=profitTotals(S,d,d);
-  var dd=aedDay(d),cnt=S.blocks.filter(function(b){return b.date===d}).length;
-  var h=card('dyDay',esc(fd(d)),'<div class="two"><div class="box"><label>Entries</label><b>'+cnt+'</b></div><div class="box"><label>AED cash in / out</label><b>'+money(dd.tin,'AED')+' / '+money(dd.tout,'AED')+'</b></div></div><div class="two" style="margin-top:8px"><div class="box"><label>Opening cash</label><b>'+money(dd.open,'AED')+'</b></div><div class="box"><label>Closing cash</label><b>'+money(dd.close,'AED')+'</b></div></div>',true);
+  var h=card('dyDate','Date of this sheet','<div class="lockrow" style="border:0"><span><b style="font-size:20px">'+esc(fd(d))+'</b><br><span class="mute">'+(d===todayDubai()?'Today, locked':'Not today, locked')+'</span></span><button class="btn sec sm" data-act="chdate">Change date</button></div>'+(V.pinned||d!==todayDubai()?'<div style="height:8px"></div><button class="btn sec" data-act="gotoday">Back to today</button>':''),true);
+  h+=card('dyDays','Posted days',daysList(),true);
+  if(V.dayView)h+=dayViewCard(V.dayView);
   var ph='<div class="two"><div class="box"><label>Today</label><b>'+money2(pd.aed,'AED')+'</b>'+(pd.pendInr?'<small>+ INR '+money2(pd.pendInr,'INR')+' waiting for a rate</small>':'')+'</div><div class="box"><label>This month</label><b>'+money2(pt.aed,'AED')+'</b>'+(pt.pendInr?'<small>+ INR '+money2(pt.pendInr,'INR')+' waiting for a rate</small>':'')+'</div></div>';
   var pl=profitLines(S).lines.filter(function(x){return x.date.slice(0,7)===ym});
   var need={};pl.forEach(function(x){if(x.aed==null&&x.cur==='DT')need[x.date]=1});
@@ -1041,7 +1064,6 @@ function renderSettings(){
    +'<div style="height:6px"></div><table class="sheet">'+Object.keys(S.accounts).sort().map(function(k){var a=S.accounts[k];return'<tr><td><b>'+esc(k)+'</b>'+(a.aliases&&a.aliases.length?'<div class="mute">also '+esc(a.aliases.join(', '))+'</div>':'')+'</td><td class="mute">'+esc(a.type)+(a.rtl?' · RTL':'')+'<br>'+a.cur.join(' + ')+'</td><td class="act"><button data-act="editacct" data-v="'+esc(k)+'">Edit</button></td></tr>'}).join('')+'</table>',false);
   h+=card('stPlaces','Where cash is: place names','<div class="mute">The boxes shown in "Where cash is" on the AED cash tab. Separate names with commas.</div><input type="text" id="plNames" value="'+esc(S.places.join(', '))+'"><div style="height:8px"></div><button class="btn sec" data-act="saveplaces">Save names</button>',false);
   h+=card('stBak','Backup','<div class="mute">Last backup: '+(S.bak?esc(new Date(S.bak).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})):'never')+'</div><div style="height:8px"></div><button class="btn" data-act="backup">Save backup file</button><div style="height:8px"></div><label class="btn sec" style="display:block;text-align:center">Restore from a backup file<input type="file" id="restoreFile" accept=".json,application/json" style="display:none"></label>',true);
-  h+=card('stTry','Try it','<button class="btn sec" data-act="sample">Load sample accounts and sample messages</button><div class="mute" style="margin-top:6px">Adds sample accounts (S1, S2, ...) and puts sample messages in the Deals box. Nothing is posted.</div>',false);
   h+='<div class="mute" style="text-align:center;margin:14px">Crown Cash Entry beta · version '+APP_VERSION+'</div>';
   return h
 }
@@ -1056,6 +1078,12 @@ function saveOpening(){
     S.open.AED=na;S.open.DT=nd;V.unlock=false;save();toast('Opening balances saved');render(true)
   })
 }
+function delAcct(code){
+  var a=S.accounts[code];if(!a||a.type==='partner')return;
+  var n=S.post.filter(function(p){return p.acct===code}).length;
+  if(n){modal('<h3>Cannot delete '+esc(code)+'</h3><div class="flag bad">It has '+n+' postings. Delete those entries first (Deals tab, or the Day tab), then delete the account.</div>',null,null,'Close');return}
+  modal('<h3>Delete account '+esc(code)+'?</h3><div class="flag warn">It has no postings. It will be removed from the account list. This cannot be undone.</div>','Delete',function(){delete S.accounts[code];save();toast(code+' deleted');render(true)})
+}
 function addAcct(){
   var al=($('naAl').value||'').split(',').map(function(x){return x.trim()}).filter(Boolean);
   var r=addAccount(S,{code:$('naCode').value,type:$('naType').value,cur:$('naCur').value,aliases:al,rtl:$('naRtl').checked,open:V.unlock&&$('naOA')?{AED:$('naOA').value,INR:$('naOI').value}:{}});
@@ -1066,7 +1094,7 @@ function editAcct(code){
   var a=S.accounts[code];if(!a)return;
   var h='<h3>'+esc(code)+'</h3><label class="l">Other names (comma separated)</label><input type="text" id="eaAl" value="'+esc((a.aliases||[]).join(', '))+'">';
   a.cur.forEach(function(c){h+=V.unlock?'<label class="l">Opening '+c+' (+ we owe them, − they owe us)</label><input type="number" inputmode="decimal" step="any" id="eaO'+c+'" value="'+((a.open&&a.open[c])||0)+'">':'<div class="lockrow"><span>Opening '+c+' (locked)</span><b>'+money2((a.open&&a.open[c])||0,c)+'</b></div>'});
-  if(a.type!=='partner')h+='<label class="mute"><input type="checkbox" id="eaRtl"'+(a.rtl?' checked':'')+'> Retail (RTL)</label>';
+  if(a.type!=='partner')h+='<label class="mute"><input type="checkbox" id="eaRtl"'+(a.rtl?' checked':'')+'> Retail (RTL)</label><div style="height:12px"></div><button class="btn sec" style="color:var(--bad)" data-act="delacct" data-v="'+esc(code)+'">Delete this account</button>';
   modal(h,'Save',function(){
     var al=$('eaAl').value.split(',').map(normCode).filter(Boolean),bad='';
     al.forEach(function(x){var f=findAcct(S,x);if(f&&f!==code)bad=x});
@@ -1095,17 +1123,10 @@ function restoreFile(file){
   };
   rd.readAsText(file)
 }
-var SAMPLE_MSG='*15/12/26* (1)\n\nS1 - 6891 ÷ 27.50\nS2 - 8530 ÷ 27.50\nS3 - 700 ÷ 27.25\n\n\nAz. SB - 16,121 ÷ V\n\n*15/12/26* (2)\n\nAz(P1) - 100 x 100.50 - v\n\nAz(P2) - 60 x 101.00 - p\nDT - 40 - p\n\n*15/12/26* (3)\nBabu crown aed sale 100 @ 27.60\nAz- 2760 inr rcvd';
-function loadSample(){
-  ['S1','S2','S3','P1','P2'].forEach(function(c){if(!findAcct(S,c))addAccount(S,{code:c,type:'customer'})});
-  save();V.msg=SAMPLE_MSG;V.blocks=[];setTab('deals');toast('Sample accounts added. Press Read message.')
-}
-
 /* ----- events ----- */
 document.addEventListener('input',function(e){var t=e.target;if(t.classList&&t.classList.contains('acin'))suggest(t);if(t.hasAttribute&&(t.hasAttribute('data-wh')||t.id==='wh_on'||t.id==='wh_oa'))whereInput(t);if(t.id==='aedAcct')showBal('aedAcct','AED','aedBal');if(t.id==='inrOut')showBal('inrOut','INR','inrOutBal');if(t.id==='inrIn')showBal('inrIn','INR','inrInBal');if(t.id==='stAcct'){V.stmt.acct=t.value}});
 document.addEventListener('change',function(e){
   var t=e.target;
-  if(t.id==='date'){if(validDate(t.value))V.date=t.value;render(true);return}
   if(t.id==='restoreFile'&&t.files&&t.files[0]){restoreFile(t.files[0]);t.value='';return}
   if(t.id==='msg'){V.msg=t.value;return}
   if(t.getAttribute&&t.getAttribute('data-act2')==='stfrom'){V.stmt.from=t.value;render(true);return}
@@ -1128,7 +1149,12 @@ document.addEventListener('click',function(e){
   if(a==='unlock'){modal('<h3>Unlock opening balances?</h3><div class="flag warn">Opening balances feed every balance in the app. Change them only at the start, or to fix a mistake you have checked with Crown.</div>','Unlock',function(){V.unlock=true;render(true)});return}
   if(a==='lock'){V.unlock=false;render(true);return}
   if(a==='saveplaces'){var pl=$('plNames').value.split(',').map(function(x){return x.trim()}).filter(function(x,i,ar){return x&&ar.indexOf(x)===i});if(!pl.length){toast('Type at least one name');return}S.places=pl;save();toast('Saved');render(true);return}
-  if(a==='gotoday'){V.date=todayDubai();render(true);return}
+  if(a==='gotoday'){V.date=todayDubai();V.pinned=false;render(true);return}
+  if(a==='chdate'){modal('<h3>Change the working date?</h3><div class="flag warn">Every new entry gets this date. Use it only to enter a missed day. You can go back to today in one tap.</div><label class="l">Date</label><input type="date" id="newDate" value="'+V.date+'">','Use this date',function(){var v=$('newDate').value;if(!validDate(v)){toast('Pick a valid date');return false}V.date=v;V.pinned=v!==todayDubai();toast('Working date '+fd(v));render(true)});return}
+  if(a==='dayview'){V.dayView=v;render(true);var dvc=document.querySelector('[data-fold=dyView]');if(dvc&&dvc.scrollIntoView)dvc.scrollIntoView();return}
+  if(a==='dayclose'){V.dayView='';render(true);return}
+  if(a==='reopen'){V.date=v;V.pinned=v!==todayDubai();V.dayView='';V.fold.aedSheet=true;setTab('aed');toast('Day reopened: '+fd(v));return}
+  if(a==='delacct'){delAcct(v);return}
   if(a==='sheetimg'){sheetPicture();return}
   if(a==='aedsave'){aedSave();return}
   if(a==='inrsave'){inrSave();return}
@@ -1148,13 +1174,13 @@ document.addEventListener('click',function(e){
   if(a==='editacct'){editAcct(v);return}
   if(a==='saveopen'){saveOpening();return}
   if(a==='backup'){doBackup();return}
-  if(a==='sample'){loadSample();return}
   if(a==='setrate'){
     var rv=+($('dr_'+v).value||0);if(!(rv>0)){toast('Type a rate');return}
     modal('<h3>Use AED rate '+r4(rv)+' for '+esc(fd(v))+'?</h3><div class="mute">It turns the DT profit of that day into AED.</div>','Confirm',function(){S.dayRate[v]=rv;save();toast('Saved');render(true)});return
   }
 });
 function perLabel(rg){return(rg[0]?fd(rg[0]):'start')+' to '+(rg[1]?fd(rg[1]):fd(todayDubai()))}
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&!V.pinned&&V.date!==todayDubai()){V.date=todayDubai();render(true)}});
 window.addEventListener('beforeunload',function(){});
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 try{if('serviceWorker' in navigator&&/^https?:/.test(location.protocol))navigator.serviceWorker.register('sw.js')}catch(e){}
