@@ -73,6 +73,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .drow.ok{border-left-color:var(--in)}.drow.hold{border-left-color:var(--mute);opacity:.75}
 .dtop{display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:8px;min-width:0}
 .dtop b{flex:none}.ell{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+.dl{display:grid;grid-template-columns:.8fr .95fr .25fr .75fr .3fr 1.85fr;gap:3px;align-items:baseline;font-size:13px;padding:6px 0;border-bottom:1px solid var(--line)}
+.dl.dh{font-size:10px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;padding:2px 0 4px}
+.dl .n{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}.dl .fn,.dl .pv{text-align:center;color:var(--mute)}.dl .pv{font-weight:700;color:var(--ink)}
+.dl.wide{display:block}.dl small{font-size:9px;color:var(--mute)}
+.sheet td.dd{white-space:nowrap}
 .dtop button{flex:none;border:0;background:var(--bg);color:var(--bad);font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px}
 .dgrid{display:grid;gap:6px}
 .dgrid.g4{grid-template-columns:1.3fr 1.2fr 1fr .9fr}.dgrid.g5{grid-template-columns:1.15fr 1.05fr .9fr .85fr .95fr}.dgrid.g2{grid-template-columns:1fr 1fr}
@@ -588,7 +593,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-16.6';
+var APP_VERSION='2026-12-16.7';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -814,14 +819,35 @@ function inrSave(){
 }
 
 /* ----- Deals ----- */
-function dealRows(list){
+function dealRows(list,ro){
   if(!list.length)return'<div class="mute">None.</div>';
   return list.map(function(b){
-    var ps=S.post.filter(function(p){return p.grp===b.id}),ln=(b.text||'').split('\n').filter(function(x){return x.trim()});
-    return'<div class="drow ok"><div class="dtop"><b>'+esc(fd(b.date))+(b.n?' · group '+esc(b.n):'')+' · '+(b.type==='mul'?'✖':'➗')+'</b><span class="mute ell">'+esc(ln[0]||'')+'</span>'+delBtn(b.id)+'</div>'
-     +'<div class="plist">'+ps.map(function(p){return'<div><span>'+esc(p.acct)+' <small>'+p.cur+'</small></span><b class="'+(p.dir==='out'?'oo':'ii')+'">'+(p.dir==='out'?'OUT':'IN')+' '+money2(p.amt,p.cur)+'</b></div>'}).join('')+'</div>'
-     +(ln.length>1?'<details><summary>Message ('+ln.length+' lines)</summary><div class="mute" style="white-space:pre-wrap">'+esc(b.text)+'</div></details>':'')+'</div>'
+    var ps=S.post.filter(function(p){return p.grp===b.id}),used={},raws=(b.text||'').split('\n').filter(function(x){return x.trim()});
+    function res(p){return'<span class="'+(p.dir==='out'?'oo':'ii')+'">'+(p.dir==='out'?'OUT':'IN')+' '+money2(p.amt,p.cur)+'</span> <small>'+p.cur+'</small>'}
+    var rows=raws.map(function(raw){
+      var L=parseLine(raw);
+      if(L.kind!=='line'){
+        var cell=L.kind==='leftover'?'<b>'+esc(L.name)+'</b> '+(L.vol!=null?money(L.vol,L.cur):'')+' '+L.cur+(L.letter?' '+L.letter.toUpperCase():'')+' <span class="mute">stays in stock</span>':esc(raw);
+        return'<div class="dl wide">'+cell+'</div>'
+      }
+      var pp=null;ps.forEach(function(p){if(!pp&&!used[p.id]&&p.acct===L.name){pp=p;used[p.id]=1}});
+      var calc=L.rate?(L.op==='mul'?{amt:r2(L.vol*L.rate),cur:'INR'}:{amt:r2(L.vol/L.rate),cur:'AED'}):null;
+      var pv=(L.letter||(pp?(pp.dir==='out'?'p':'v'):'')).toUpperCase();
+      var r=pp?res(pp):calc?'<span class="mute">'+money2(calc.amt,calc.cur)+'</span> <small>'+calc.cur+'</small>':'<span class="mute">—</span>';
+      return'<div class="dl"><b class="ell">'+esc((L.via==='AZ'?'AZ · ':'')+L.name)+'</b><span class="n">'+money(L.vol,'AED')+'</span><span class="fn">'+(L.op==='mul'?'×':'÷')+'</span><span class="n">'+(L.rate!=null?r4(L.rate):'')+'</span><span class="pv">'+pv+'</span><span class="n">'+r+'</span></div>'
+    });
+    var extra=ps.filter(function(p){return!used[p.id]}).map(function(p){return'<div class="dl wide"><span class="mute">Also posted</span> '+esc(p.acct)+' '+res(p)+'</div>'}).join('');
+    return'<div class="drow ok"><div class="dtop"><b>'+esc(fd(b.date))+(b.n?' · group '+esc(b.n):'')+' · '+(b.type==='mul'?'✖':'➗')+'</b><span class="ell"></span>'+(ro?'':'<button data-act="editgrp" data-v="'+esc(b.id)+'">Edit</button>'+delBtn(b.id))+'</div>'
+     +(raws.some(function(r){return parseLine(r).kind==='line'})?'<div class="dl dh"><span>Code</span><span class="n">Volume</span><span class="fn">Fn</span><span class="n">Rate</span><span class="pv">P/V</span><span class="n">Result</span></div>':'')
+     +rows.join('')+extra+'</div>'
   }).join('')
+}
+function editGrp(gid){
+  var b=S.blocks.filter(function(x){return x.id===gid})[0];if(!b)return;
+  var n=S.post.filter(function(p){return p.grp===gid}).length;
+  modal('<h3>Edit this group?</h3><div class="rb">'+esc(fd(b.date))+(b.n?' · group '+esc(b.n):'')+'</div><div class="flag warn">This removes the '+n+' postings of this group and its stock moves. The message comes back into the Deals box so you can fix it and post again.</div>','Take back and edit',function(){
+    var t=b.text;delGroup(S,gid);save();V.msg=t+(V.msg?'\n\n'+V.msg:'');V.blocks=[];V.plans=[];V.dayView=null;toast('Message is back in the box');setTab('deals')
+  })
 }
 function renderDeals(){
   var all=S.blocks.filter(function(b){return b.type==='div'||b.type==='mul'}).sort(function(a,b){return b.at-a.at});
@@ -1113,8 +1139,8 @@ function daysList(){
   var ds=Object.keys(set).sort().reverse().slice(0,60);
   if(!ds.length)return'<div class="mute">No posted days yet.</div>';
   return'<div class="scroll"><table class="sheet"><tr><th>Date</th><th>Entries</th><th class="n">AED cash</th><th></th></tr>'+ds.map(function(dt){
-    var n=S.blocks.filter(function(b){return b.date===dt}).length,c=aedDay(dt).close;
-    return'<tr><td><b>'+esc(fd(dt))+'</b></td><td>'+n+'</td><td class="n">'+money2(c,'AED')+'</td><td class="act"><button data-act="dayview" data-v="'+dt+'">'+(V.dayView===dt?'Viewing':'View')+'</button></td></tr>'
+    var bl=S.blocks.filter(function(b){return b.date===dt}),nd=bl.filter(function(b){return b.type==='div'||b.type==='mul'}).length,na=bl.filter(function(b){return b.type==='aedcash'}).length,ni=bl.filter(function(b){return b.type==='inrcash'}).length,c=aedDay(dt).close,n='<span class="mute">'+na+' cash · '+nd+' deals'+(ni?' · '+ni+' INR':'')+'</span>';
+    return'<tr><td class="dd"><b>'+esc(fd(dt))+'</b></td><td>'+n+'</td><td class="n">'+money2(c,'AED')+'</td><td class="act"><button data-act="dayview" data-v="'+dt+'">'+(V.dayView===dt?'Viewing':'View')+'</button></td></tr>'
   }).join('')+'</table></div>'
 }
 function dayViewCard(dt){
@@ -1122,9 +1148,9 @@ function dayViewCard(dt){
   var h='<div class="two"><div class="box"><label>Opening cash</label><b>'+money2(a.open,'AED')+'</b></div><div class="box"><label>Closing cash</label><b>'+money2(a.close,'AED')+'</b></div></div>'
    +'<h2 style="margin:12px 0 6px">AED cash book</h2>'+aedSheet(a,dt)
    +'<h2 style="margin:12px 0 6px">INR cash book</h2>'+inrSheet(ni,dt)
-   +'<h2 style="margin:12px 0 6px">Deals</h2>'+dealRows(deals)
+   +'<h2 style="margin:12px 0 6px">Deals ('+deals.length+')</h2>'+dealRows(deals,true)
    +(whereNote(dt)?'<div class="mute" style="margin-top:10px">'+esc(whereNote(dt))+'</div>':'')
-   +'<div class="mute" style="margin-top:10px">To change an entry, delete it here (it asks first) and enter it again after reopening the day.</div>'
+   +'<div class="mute" style="margin-top:10px">To change a cash entry or a deal, tap Reopen this day. Deals can be taken back for editing from the Deals tab.</div>'
    +'<div class="two" style="margin-top:10px"><button class="btn sec" data-act="dayclose">Close view</button><button class="btn" data-act="reopen" data-v="'+dt+'">Reopen this day</button></div>';
   return card('dyView','Day view · '+esc(fd(dt)),h,true)
 }
@@ -1348,6 +1374,7 @@ document.addEventListener('click',function(e){
   if(a==='mkacct'){var r=addAccount(S,{code:v,type:'customer'});if(r.err)toast(r.err);else{save();toast(v+' created as Customer')}renderPrev();return}
   if(a==='post'){postBlock(+bi);return}
   if(a==='delgrp'){delGrp(v);return}
+  if(a==='editgrp'){editGrp(v);return}
   if(a==='openacct'){V.stmt.acct=v;var ac=S.accounts[v];V.stmt.cur=ac.cur[0];setTab('ledger');return}
   if(a==='dtfold'){V.fold.lgDT=true;render(true);var dc=document.querySelector('[data-fold=lgDT]');if(dc&&dc.scrollIntoView)dc.scrollIntoView();return}
   if(a==='stcur'){V.stmt.cur=v;render(true);return}
