@@ -275,7 +275,7 @@ function parseMessage(text,todayStr){
 
 /* ---------- the posting plan for one group ---------- */
 function planBlock(S,b){
-  var P={errors:[],warns:[],posts:[],moves:[],rates:[],profitAED:null,missing:{},need:[],info:[],dup:false};
+  var P={errors:[],warns:[],posts:[],moves:[],rates:[],profitAED:null,missing:{},need:[],info:[],tally:[],dup:false};
   var date=b.date;
   function err(m,L){P.errors.push({m:m,row:L?L.row:-1})}
   function warn(m,L){P.warns.push({m:m,row:L?L.row:-1})}
@@ -338,6 +338,7 @@ function planBlock(S,b){
         P.moves.push({date:date,cur:'AED',dir:'in',qty:r2(aedSraw),rate:vol/aedSraw,layer:true,consume:false,pos:false,name:'bank deal',narr:'Cost layer from bank deal '+fd(date)})
       }
     }
+    P.tally.push({cur:'INR',lines:[['Sales',r2(sumS)],['Purchase',r2(sumB)]],diff:r2(sumS-sumB),ok:Math.abs(sumS-sumB)<=TOL});
     if(Math.abs(sumS-sumB)>TOL)err('Volumes do not match: sales '+money(sumS,'INR')+' and purchases '+money(sumB,'INR')+'. Difference '+money(sumS-sumB,'INR')+'.');
     if(!az.length&&rated.length&&Math.abs(sumS-sumB)<=TOL)P.profitAED=r2(aedS-aedB);
     if(P.profitAED!=null)P.info.push('Profit of this group: AED '+money(P.profitAED,'AED'));
@@ -381,6 +382,7 @@ function planBlock(S,b){
       ['AED','DT'].forEach(function(c){
         var t=tot[c];if(!t.S&&!t.B&&!t.L)return;
         var diff=r2(t.B-t.S);
+        P.tally.push({cur:c,lines:[['Bought',r2(t.B)],['Sold',r2(t.S)],['Leftover line',r2(t.L)]],diff:r2(Math.abs(diff)-t.L),ok:Math.abs(Math.abs(diff)-t.L)<=TOL,note:'Bought minus sold = '+money(diff,c)+', leftover line = '+money(t.L,c)});
         if(Math.abs(Math.abs(diff)-t.L)>TOL)err(c+' volumes do not match: bought '+money(t.B,c)+', sold '+money(t.S,c)+', leftover line '+money(t.L,c)+'. Difference '+money(diff,c)+'.')
         else if(t.L>0)P.info.push(c+' leftover '+money(t.L,c)+' stays in Crown stock.')
       })
@@ -550,7 +552,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-16.1';
+var APP_VERSION='2026-12-16.3';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -842,6 +844,12 @@ function rowHtml(bi,b,P,L){
   h+=rowMsgs(P,L)+'</div>';
   return h
 }
+function tallyHtml(P){
+  return(P.tally||[]).map(function(t){
+    var ln=t.lines.map(function(x){return esc(x[0])+' <b>'+money2(x[1],t.cur)+'</b>'}).join(' · ');
+    return'<div class="flag '+(t.ok?'okf':'bad')+'">'+ln+'<br>'+(t.ok?'<b>Tallies.</b>':'<b>Does not tally. Difference '+money2(Math.abs(t.diff),t.cur)+(t.cur==='INR'?(t.diff>0?' (sales are more)':' (purchase is more)'):'')+'.</b>')+(t.note?'<div class="mute">'+esc(t.note)+'</div>':'')+'</div>'
+  }).join('')
+}
 function renderPrev(){
   var host=$('prev');if(!host)return;
   host.innerHTML=V.blocks.map(function(b,bi){
@@ -853,6 +861,7 @@ function renderPrev(){
     var miss=Object.keys(P.missing);
     if(miss.length)h+='<div class="chips"><span class="mute">Unknown accounts:</span>'+miss.map(function(c){return'<button type="button" class="chip hint" data-act="mkacct" data-v="'+esc(c)+'">Create '+esc(c)+'</button>'}).join('')+'</div>';
     if(P.need.length)h+='<div class="chips"><span class="mute">Set all rows:</span><button type="button" class="chip" data-act="inrall" data-b="'+bi+'" data-v="pending">Not paid yet</button><button type="button" class="chip" data-act="inrall" data-b="'+bi+'" data-v="az">Through AZ</button></div>';
+    h+=tallyHtml(P);
     P.info.forEach(function(t){h+='<div class="flag okf">'+esc(t)+'</div>'});
     if(P.dup)h+='<label class="mute"><input type="checkbox" data-b="'+bi+'" data-f="allowDup"'+(b.allowDup?' checked':'')+'> Post again (this group was posted before)</label>';
     h+='<div style="height:8px"></div><button class="btn" data-act="post" data-b="'+bi+'"'+(P.ok?'':' disabled')+'>Post this group</button></div>';
@@ -1187,6 +1196,7 @@ function restoreText(txt){
   })
 }
 /* ----- events ----- */
+document.addEventListener('mousedown',function(e){var c=e.target.closest?e.target.closest('.sugg .chip'):null;if(c)e.preventDefault()});
 document.addEventListener('input',function(e){var t=e.target;if(t.classList&&t.classList.contains('acin'))suggest(t);if(t.hasAttribute&&(t.hasAttribute('data-wh')||t.id==='wh_on'||t.id==='wh_oa'))whereInput(t);if(t.id==='aedAcct')showBal('aedAcct','AED','aedBal');if(t.id==='inrOut')showBal('inrOut','INR','inrOutBal');if(t.id==='inrIn')showBal('inrIn','INR','inrInBal');if(t.id==='stAcct'){V.stmt.acct=t.value}});
 document.addEventListener('change',function(e){
   var t=e.target;
@@ -1194,7 +1204,7 @@ document.addEventListener('change',function(e){
   if(t.id==='msg'){V.msg=t.value;return}
   if(t.getAttribute&&t.getAttribute('data-act2')==='stfrom'){V.stmt.from=t.value;render(true);return}
   if(t.getAttribute&&t.getAttribute('data-act2')==='stto'){V.stmt.to=t.value;render(true);return}
-  if(t.id==='stAcct'){V.stmt.acct=t.value;var fc=findAcct(S,t.value);if(fc)V.stmt.cur=S.accounts[fc].cur.indexOf('AED')>=0?'AED':S.accounts[fc].cur[0];render(true);return}
+  if(t.id==='stAcct'){V.stmt.acct=t.value;var fc=findAcct(S,t.value);if(fc)V.stmt.cur=S.accounts[fc].cur.indexOf('AED')>=0?'AED':S.accounts[fc].cur[0];if(fc||!t.value)render(true);return}
   if(t.getAttribute&&t.getAttribute('data-f')){
     var bi=t.getAttribute('data-b'),ri=t.getAttribute('data-r');
     editField(+bi,ri==null?null:+ri,t.getAttribute('data-f'),t.value,t.checked)
