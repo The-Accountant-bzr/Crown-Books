@@ -316,7 +316,7 @@ function planBlock(S,b){
       post(L.name,'AED','out',aed,nar(L.vol,'div',L.rate),L);
       P.rates.push({date:date,aed:L.vol/L.rate,rate:L.rate});
       if(!az.length){
-        if(!L.inr)P.need.push(L.row);else inrLeg(L,'in',L.vol,nar(L.vol,'div',L.rate))
+        if(L.inr)inrLeg(L,'in',L.vol,nar(L.vol,'div',L.rate))
       }
     });
     rated.forEach(function(L){
@@ -324,8 +324,9 @@ function planBlock(S,b){
       var aed=r2(L.vol/L.rate);sumB+=L.vol;aedB+=aed;
       post(L.name,'AED','in',aed,nar(L.vol,'div',L.rate),L);
       P.rates.push({date:date,aed:L.vol/L.rate,rate:L.rate});
-      if(!L.inr)P.need.push(L.row);else inrLeg(L,'out',L.vol,nar(L.vol,'div',L.rate))
+      if(L.inr)inrLeg(L,'out',L.vol,nar(L.vol,'div',L.rate))
     });
+    if(!az.length&&rated.length)P.info.push('AED ledgers only. The AED has already been paid or received, so no INR entries are made.');
     if(az.length){
       var A=az[0];
       if(A.vol!=null&&!(A.vol>0))err('The AZ line volume is not a number.',A);
@@ -549,7 +550,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-15.6';
+var APP_VERSION='2026-12-16.1';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
