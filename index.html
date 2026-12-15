@@ -23,7 +23,6 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 system-ui,-ap
 .opn{border:0;background:var(--bg);border-radius:12px;padding:7px 11px;text-align:left;color:var(--ink);min-width:0}
 .opn span,.bal span{display:block;font-size:11px;color:var(--mute)}
 .opn b{font-size:16px;font-variant-numeric:tabular-nums}
-.opn b:after{content:" \270E";color:var(--acc);font-weight:400;font-size:13px}
 .bal{text-align:right}.bal b{font-size:28px;letter-spacing:-.01em;font-variant-numeric:tabular-nums;line-height:1.1}
 .sub{display:flex;gap:12px;font-size:12.5px;color:var(--mute);max-width:560px;margin:6px auto 0}
 .sub b{font-variant-numeric:tabular-nums}
@@ -95,14 +94,17 @@ details summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px 0}
 .sheet tr.deal td{background:rgba(31,79,216,.05)}
 .sheet .tag{font-size:10px;padding:1px 6px;border-radius:999px;background:var(--bg);color:var(--mute);margin-left:4px;letter-spacing:.04em}
 .big{font-size:15px}
+.gear{border:0;background:var(--bg);color:var(--ink);border-radius:12px;width:38px;height:38px;font-size:19px;flex:none}
+.lockrow{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line)}
+.lockrow b{font-variant-numeric:tabular-nums}
 .cht{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 </style>
 </head>
 <body>
 <div class="nudge" id="nudge"></div>
-<div class="top"><div class="row"><div class="ttl">Crown<small id="topsub"></small></div><input type="date" id="date"></div>
-<div class="hdr"><button class="opn" data-act="setopen"><span>Opening cash AED</span><b id="opn"></b></button><div class="bal"><span id="ballab">Cash in hand now</span><b id="bal"></b></div></div>
-<div class="sub"><span>OUT <b class="oo" id="tout"></b></span><span>IN <b class="ii" id="tin"></b></span><span id="cnt"></span></div>
+<div class="top"><div class="row"><div class="ttl">Crown<small id="topsub"></small></div><input type="date" id="date"><button class="gear" data-act="settings" aria-label="Settings">&#9881;</button></div>
+<div id="aedHead"><div class="hdr"><div class="opn"><span>Opening cash AED</span><b id="opn"></b></div><div class="bal"><span id="ballab">Cash in hand now</span><b id="bal"></b></div></div>
+<div class="sub"><span>OUT <b class="oo" id="tout"></b></span><span>IN <b class="ii" id="tin"></b></span><span id="cnt"></span></div></div>
 <div class="oldday" id="oldday"></div></div>
 <div class="wrap" id="app"></div>
 <div class="bnav" id="bnav">
@@ -140,7 +142,7 @@ function hashStr(s){var h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCode
 
 /* ---------- state and accounts ---------- */
 function newState(){
-  var S={v:1,seq:1,accounts:{},post:[],moves:[],profits:[],rates:[],blocks:[],dayRate:{},open:{AED:0,DT:0},chg:0,bak:0};
+  var S={v:1,seq:1,accounts:{},post:[],moves:[],profits:[],rates:[],blocks:[],dayRate:{},open:{AED:0,DT:0},where:{},places:['Office','Safe','Bank'],chg:0,bak:0};
   S.accounts.AMAN={code:'AMAN',type:'partner',cur:['AED'],aliases:['BABU'],rtl:false,open:{}};
   S.accounts.AZ={code:'AZ',type:'partner',cur:['INR'],aliases:['AMAN INR','AZ INR'],rtl:false,open:{}};
   return S
@@ -531,12 +533,15 @@ function statement(S,code,cur,from,to){
 }
 
 /* ---------- backup ---------- */
+/* where the cash is kept (saved per day) */
+function whereTotal(w){var t=0;if(!w)return 0;Object.keys(w.p||{}).forEach(function(k){t+=+String(w.p[k]).replace(/,/g,'')||0});t+=+String(w.oa||'').replace(/,/g,'')||0;return r2(t)}
+function whereHas(w){return Math.abs(whereTotal(w))>0.004}
 function exportJSON(S){return JSON.stringify(S)}
 function importJSON(t){
   var x;try{x=JSON.parse(t)}catch(e){return{err:'This file is not a Crown backup (cannot read it).'}}
   if(!x||x.v!==1||!x.accounts||!Array.isArray(x.post)||!Array.isArray(x.moves))return{err:'This file is not a Crown backup.'}
   ['blocks','profits','rates'].forEach(function(k){if(!Array.isArray(x[k]))x[k]=[]});
-  x.dayRate=x.dayRate||{};x.open=x.open||{AED:0,DT:0};x.seq=x.seq||1;
+  x.dayRate=x.dayRate||{};x.open=x.open||{AED:0,DT:0};x.seq=x.seq||1;x.where=x.where||{};if(!Array.isArray(x.places)||!x.places.length)x.places=['Office','Safe','Bank'];
   return{ok:x}
 }
 
@@ -544,10 +549,10 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-15.2';
+var APP_VERSION='2026-12-15.3';
 var KEY='crown.v1';
 var S=loadState();
-var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
+var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function loadState(){try{var s=localStorage.getItem(KEY);if(s){var r=importJSON(s);if(r.ok)return r.ok}}catch(e){}return newState()}
@@ -620,18 +625,11 @@ function renderTop(){
   $('ballab').textContent=V.date===today?'Cash in hand now (AED)':'Closing cash (AED)';
   $('tout').textContent=money(d.tout,'AED');$('tin').textContent=money(d.tin,'AED');
   $('cnt').textContent=d.rows.length+(d.rows.length===1?' row':' rows')+' · DT '+money(stockPos(S,'DT'),'DT');
-  $('topsub').textContent='Dubai · AED cash book';
+  $('aedHead').style.display=V.tab==='aed'?'block':'none';
+  $('topsub').textContent='Dubai · '+({aed:'AED cash book',inr:'INR cash book',deals:'Deals',ledger:'Ledger',day:'Day',settings:'Settings'}[V.tab]||'');
   var od=$('oldday');
   if(V.date!==today){od.style.display='block';od.innerHTML='<div class="flag warn" style="margin:0">You are working on '+esc(fd(V.date))+', not today. <b data-act="gotoday" style="text-decoration:underline">Go to today</b></div>'}
   else{od.style.display='none';od.innerHTML=''}
-}
-function setOpen(){
-  var d=aedDay(V.date);
-  modal('<h3>Opening cash, '+esc(fd(V.date))+'</h3><label class="l">Opening cash in AED</label><input type="number" inputmode="decimal" step="any" id="opIn" value="'+d.open+'">'
-   +'<div class="flag warn">This sets the cash the office had at the start of this day. The book\'s starting balance moves by the difference, so every other day shifts by the same amount.</div>','Save',function(){
-    var v=$('opIn').value;if(v===''||isNaN(+v)){toast('Type the opening cash');return false}
-    var nv=r2(+v);S.open.AED=r2((S.open.AED||0)+(nv-d.open));save();toast('Opening cash saved');render()
-  })
 }
 function renderNudge(){
   var n=$('nudge');if(!n)return;
@@ -639,10 +637,10 @@ function renderNudge(){
   n.style.display=due?'block':'none';
   n.innerHTML=due?'No backup in the last day. <b data-act="backup" style="text-decoration:underline">Back up now</b>':''
 }
-function setTab(t,keep){V.tab=t;[].forEach.call(document.querySelectorAll('#bnav button'),function(b){b.className=b.getAttribute('data-tab')===t?'on':''});render(keep)}
+function setTab(t,keep){V.tab=t;if(t!=='settings')V.unlock=false;[].forEach.call(document.querySelectorAll('#bnav button'),function(b){b.className=b.getAttribute('data-tab')===t?'on':''});render(keep)}
 function render(keep){
   renderTop();renderNudge();
-  var fn={aed:renderAed,inr:renderInr,deals:renderDeals,ledger:renderLedger,day:renderDay}[V.tab];
+  var fn={aed:renderAed,inr:renderInr,deals:renderDeals,ledger:renderLedger,day:renderDay,settings:renderSettings}[V.tab];
   var y=window.pageYOffset;
   $('app').innerHTML=fn();
   if(V.tab==='deals'&&V.blocks.length)renderPrev();
@@ -676,6 +674,7 @@ function renderAed(){
    +'<div style="height:10px"></div><button class="btn" data-act="aedsave">Add entry</button>';
   return card('aedNew','New entry',form,true)
    +card('aedSheet','Today\'s sheet · '+esc(fd(V.date)),aedSheet(day),true)
+   +card('aedWhere','Where cash is · '+esc(fd(V.date)),whereBody(),false)
    +card('aedPic','Send cash book picture','<button class="btn sec" data-act="sheetimg">Share picture of this day</button>',false)
 }
 function showBal(id,cur,out){
@@ -693,6 +692,45 @@ function aedSave(){
     save();V.aed={dir:''};toast('Saved');render(true)
   })
 }
+/* ----- where the cash is kept (checker + saved with the day) ----- */
+function whereBody(){
+  var w=S.where[V.date]||{},p=w.p||{},names=S.places.slice();
+  Object.keys(p).forEach(function(k){if(names.indexOf(k)<0&&(+p[k]||0))names.push(k)});
+  var h='<div class="mute" style="margin-bottom:6px">Type where the closing cash is kept. It is saved with the day and printed small on the cash book picture.</div><div class="two">';
+  names.forEach(function(n,i){h+='<div><label class="l">'+esc(n)+'</label><input type="text" inputmode="decimal" autocomplete="off" data-wh="'+esc(n)+'" value="'+esc(p[n]||'')+'"></div>'});
+  h+='</div><div class="two"><div><label class="l">Others (name)</label><input type="text" autocomplete="off" autocapitalize="characters" id="wh_on" value="'+esc(w.on||'')+'"></div><div><label class="l">Amount</label><input type="text" inputmode="decimal" autocomplete="off" id="wh_oa" value="'+esc(w.oa||'')+'"></div></div>';
+  return h+'<div id="whRes" style="margin-top:8px">'+whereResHtml()+'</div>'
+}
+function moveInfo(m){
+  var b=S.blocks.filter(function(x){return x.id===m.grp})[0],cash=b&&b.type==='aedcash',pp=S.post.filter(function(x){return x.grp===m.grp})[0]||{};
+  return cash?{code:pp.acct,narr:pp.narr}:{code:findAcct(S,m.name)||m.name||'—',narr:m.narr}
+}
+function whereResHtml(){
+  var day=aedDay(V.date),w=S.where[V.date]||{};
+  if(!whereHas(w))return'<div class="mute">Closing cash in the app: <b>'+money2(day.close,'AED')+'</b>.</div>';
+  var cnt=whereTotal(w),dd=r2(cnt-day.close),a=Math.abs(dd);
+  if(a<0.005)return'<div class="flag okf">Tallies. Total '+money2(cnt,'AED')+' = closing cash '+money2(day.close,'AED')+'.</div>';
+  var h='<div class="flag bad"><b>'+(dd<0?'Short by ':'Excess by ')+money2(a,'AED')+'</b><br>Total '+money2(cnt,'AED')+' · closing cash '+money2(day.close,'AED')+'</div>';
+  h+='<div class="mute" style="margin-top:6px">'+(dd<0?'Cash is less than the app says: an OUT payment may not be entered, or an IN entry may be wrong.':'Cash is more than the app says: an IN receipt may not be entered, or an OUT entry may be wrong.')+'</div>';
+  var same=[],half=[];
+  day.rows.forEach(function(m){if(Math.abs(m.qty-a)<0.005)same.push(m);if(Math.abs(m.qty*2-a)<0.005&&m.dir===(dd<0?'in':'out'))half.push(m)});
+  function ln(m){var i=moveInfo(m);return'<div class="mute">• '+esc(i.code||'')+' · '+esc(i.narr||'-')+' · '+(m.dir==='out'?'OUT ':'IN ')+money2(m.qty,'AED')+'</div>'}
+  h+='<div style="margin-top:6px"><b style="font-size:13px">Entries of exactly '+money2(a,'AED')+' today</b>'+(same.length?same.slice(0,6).map(ln).join(''):'<div class="mute">None. If you paid or received '+money2(a,'AED')+', it may be the missing entry.</div>')+'</div>';
+  if(half.length)h+='<div style="margin-top:6px"><b style="font-size:13px">Possible wrong side (amount × 2 = difference)</b>'+half.slice(0,6).map(ln).join('')+'<div class="mute">If one of these was really '+(dd<0?'OUT':'IN')+', change its side.</div></div>';
+  return h
+}
+function whereInput(t){
+  var w=S.where[V.date]||(S.where[V.date]={p:{}});if(!w.p)w.p={};
+  if(t.hasAttribute('data-wh'))w.p[t.getAttribute('data-wh')]=t.value;
+  else if(t.id==='wh_on')w.on=t.value;else w.oa=t.value;
+  save();var r=$('whRes');if(r)r.innerHTML=whereResHtml()
+}
+function whereNote(){
+  var w=S.where[V.date];if(!whereHas(w))return'';
+  var it=[];Object.keys(w.p||{}).forEach(function(k){var v=+String(w.p[k]).replace(/,/g,'')||0;if(v)it.push(k+' '+money2(v,'AED'))});
+  var oa=+String(w.oa||'').replace(/,/g,'')||0;if(oa)it.push('Others'+(String(w.on||'').trim()?' ('+String(w.on).trim()+')':'')+' '+money2(oa,'AED'));
+  return'Cash kept: '+it.join(' · ')
+}
 function sheetPicture(){
   var day=aedDay(V.date),run=day.open,rows=[{date:V.date,narr:'Opening cash',out:0,inn:0,bal:day.open}];
   day.rows.forEach(function(m){
@@ -701,7 +739,7 @@ function sheetPicture(){
     var nm=b&&b.type==='aedcash'&&p?p.acct+(p.narr?' · '+p.narr:''):(m.name||'')+' · '+(m.narr||'');
     rows.push({date:V.date,narr:nm,out:m.dir==='out'?m.qty:0,inn:m.dir==='in'?m.qty:0,bal:run})
   });
-  shareCanvas(stmtCanvas('Crown','AED',{rows:rows,close:day.close},'Cash book of '+fd(V.date),{title:'Crown AED cash book',foot:'Closing cash AED '+money2(day.close,'AED')}),'Crown-cash-book-'+V.date)
+  shareCanvas(stmtCanvas('Crown','AED',{rows:rows,close:day.close},'Cash book of '+fd(V.date),{title:'Crown AED cash book',foot:'Closing cash AED '+money2(day.close,'AED'),note:whereNote()}),'Crown-cash-book-'+V.date)
 }
 
 /* ----- INR cash book ----- */
@@ -930,7 +968,7 @@ function r4(x){return x==null?'':(Math.round(x*10000)/10000).toString()}
 /* ----- statement image ----- */
 function fit(g,t,mw){t=String(t==null?'':t);if(g.measureText(t).width<=mw)return t;while(t.length>1&&g.measureText(t+'…').width>mw)t=t.slice(0,-1);return t+'…'}
 function stmtCanvas(code,cur,st,label,opt){opt=opt||{};
-  var rows=st.rows,W=760,rh=34,H=150+rows.length*rh+110;
+  var rows=st.rows,W=760,rh=34,H=150+rows.length*rh+110+(opt.note?34:0);
   var c=document.createElement('canvas');c.width=W*2;c.height=H*2;var g=c.getContext('2d');g.scale(2,2);
   g.fillStyle='#fff';g.fillRect(0,0,W,H);g.textBaseline='middle';
   g.fillStyle='#1b1f24';g.font='bold 26px system-ui,Arial,sans-serif';g.fillText(opt.title||(code+' — '+cur+' statement'),24,34);
@@ -945,6 +983,7 @@ function stmtCanvas(code,cur,st,label,opt){opt=opt||{};
     g.fillStyle=r.bal<0?'#c0392b':'#1e8e4e';g.fillText((r.bal<0?'-':'')+money2(Math.abs(r.bal),cur),W-24,y);g.textAlign='left';y+=rh
   });
   y+=14;g.fillStyle='#1b1f24';g.font='bold 20px system-ui,Arial,sans-serif';g.fillText(opt.foot||(code+' '+cur+': '+words(st.close,cur)),24,y);
+  if(opt.note){g.fillStyle='#6b7280';g.font='13px system-ui,Arial,sans-serif';g.fillText(fit(g,opt.note,W-48),24,y+30)}
   return c
 }
 function shareCanvas(c,name){
@@ -972,37 +1011,67 @@ function renderDay(){
     }).join('')+'</table></div></details>'
   }
   h+=card('dyProfit','Profit (AED)',ph,true);
-  h+=card('dyAcct','Accounts','<details><summary>Add an account</summary>'
+  return h
+}
+/* ----- Settings (opening balances are locked) ----- */
+function lockedOpening(){
+  var h='';
+  if(!V.unlock){
+    h+='<div class="flag warn" style="margin-top:0">Locked. These numbers feed every balance in the app, so they are kept away from accidental changes.</div>'
+     +'<div class="lockrow"><span>Opening AED cash (office, before the first entry)</span><b>'+money2(S.open.AED||0,'AED')+'</b></div>'
+     +'<div class="lockrow"><span>Opening DT wallet (before the first entry)</span><b>'+money2(S.open.DT||0,'DT')+'</b></div>'
+     +'<div style="height:10px"></div><button class="btn sec" data-act="unlock">Unlock to change</button>';
+    return h
+  }
+  return'<div class="flag bad" style="margin-top:0">Unlocked. A change here moves the balance of every day.</div>'
+   +'<label class="l">Opening AED cash (office, before the first entry)</label><input type="number" inputmode="decimal" step="any" id="opAED" value="'+(S.open.AED||0)+'">'
+   +'<label class="l">Opening DT wallet (before the first entry)</label><input type="number" inputmode="decimal" step="any" id="opDT" value="'+(S.open.DT||0)+'">'
+   +'<div class="two" style="margin-top:10px"><button class="btn sec" data-act="lock">Lock again</button><button class="btn" data-act="saveopen">Save</button></div>'
+}
+function renderSettings(){
+  var h=card('stOpen','Opening balances',lockedOpening(),true);
+  h+=card('stAcct','Accounts','<details><summary>Add an account</summary>'
    +'<label class="l">Code</label><input type="text" id="naCode" autocapitalize="characters">'
    +'<label class="l">Type</label><select id="naType"><option value="customer">Customer (AED and INR)</option><option value="agent">Agent (AED only)</option><option value="expense">Expense (one currency)</option></select>'
    +'<label class="l">Expense currency</label><select id="naCur"><option value="AED">AED</option><option value="INR">INR</option></select>'
    +'<label class="l">Other names (comma separated)</label><input type="text" id="naAl">'
-   +'<div class="two"><div><label class="l">Opening AED</label><input type="number" inputmode="decimal" step="any" id="naOA"></div><div><label class="l">Opening INR</label><input type="number" inputmode="decimal" step="any" id="naOI"></div></div>'
+   +(V.unlock?'<div class="two"><div><label class="l">Opening AED</label><input type="number" inputmode="decimal" step="any" id="naOA"></div><div><label class="l">Opening INR</label><input type="number" inputmode="decimal" step="any" id="naOI"></div></div>':'<div class="mute" style="margin-top:6px">A new account starts at zero. Opening balances of accounts are set only after unlocking above.</div>')
    +'<label class="mute"><input type="checkbox" id="naRtl"> Retail (RTL)</label>'
    +'<div style="height:8px"></div><button class="btn" data-act="addacct">Add account</button></details>'
-   +'<div style="height:6px"></div><table>'+Object.keys(S.accounts).sort().map(function(k){var a=S.accounts[k];return'<tr><td><b>'+esc(k)+'</b>'+(a.aliases&&a.aliases.length?'<div class="mute">also '+esc(a.aliases.join(', '))+'</div>':'')+'</td><td class="mute">'+esc(a.type)+(a.rtl?' · RTL':'')+'<br>'+a.cur.join(' + ')+'</td><td class="act"><button data-act="editacct" data-v="'+esc(k)+'">Edit</button></td></tr>'}).join('')+'</table>',true);
-  h+=card('dyOpen','Opening DT wallet','<label class="l">DT wallet (opening, before the first entry)</label><input type="number" inputmode="decimal" step="any" id="opDT" value="'+(S.open.DT||'')+'"><div style="height:8px"></div><button class="btn sec" data-act="saveopen">Save DT opening</button><div class="mute" style="margin-top:6px">Opening AED cash is set at the top of the screen (tap Opening cash).</div>',false);
-  h+=card('dyBak','Backup','<div class="mute">Last backup: '+(S.bak?esc(new Date(S.bak).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})):'never')+'</div><div style="height:8px"></div><button class="btn" data-act="backup">Save backup file</button><div style="height:8px"></div><label class="btn sec" style="display:block;text-align:center">Restore from a backup file<input type="file" id="restoreFile" accept=".json,application/json" style="display:none"></label>',true);
-  h+=card('dyTry','Try it','<button class="btn sec" data-act="sample">Load sample accounts and sample messages</button><div class="mute" style="margin-top:6px">Adds sample accounts (S1, S2, ...) and puts sample messages in the Deals box. Nothing is posted.</div>',false);
+   +'<div style="height:6px"></div><table class="sheet">'+Object.keys(S.accounts).sort().map(function(k){var a=S.accounts[k];return'<tr><td><b>'+esc(k)+'</b>'+(a.aliases&&a.aliases.length?'<div class="mute">also '+esc(a.aliases.join(', '))+'</div>':'')+'</td><td class="mute">'+esc(a.type)+(a.rtl?' · RTL':'')+'<br>'+a.cur.join(' + ')+'</td><td class="act"><button data-act="editacct" data-v="'+esc(k)+'">Edit</button></td></tr>'}).join('')+'</table>',false);
+  h+=card('stPlaces','Where cash is: place names','<div class="mute">The boxes shown in "Where cash is" on the AED cash tab. Separate names with commas.</div><input type="text" id="plNames" value="'+esc(S.places.join(', '))+'"><div style="height:8px"></div><button class="btn sec" data-act="saveplaces">Save names</button>',false);
+  h+=card('stBak','Backup','<div class="mute">Last backup: '+(S.bak?esc(new Date(S.bak).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})):'never')+'</div><div style="height:8px"></div><button class="btn" data-act="backup">Save backup file</button><div style="height:8px"></div><label class="btn sec" style="display:block;text-align:center">Restore from a backup file<input type="file" id="restoreFile" accept=".json,application/json" style="display:none"></label>',true);
+  h+=card('stTry','Try it','<button class="btn sec" data-act="sample">Load sample accounts and sample messages</button><div class="mute" style="margin-top:6px">Adds sample accounts (S1, S2, ...) and puts sample messages in the Deals box. Nothing is posted.</div>',false);
   h+='<div class="mute" style="text-align:center;margin:14px">Crown Cash Entry beta · version '+APP_VERSION+'</div>';
   return h
 }
+function saveOpening(){
+  var a=$('opAED').value,d=$('opDT').value;
+  if(a===''||d===''||isNaN(+a)||isNaN(+d)){toast('Type both numbers');return}
+  var na=r2(+a),nd=r2(+d),oa=r2(S.open.AED||0),od=r2(S.open.DT||0),ch='';
+  if(na!==oa)ch+='<div class="rb">Opening AED cash: '+money2(oa,'AED')+' → <b>'+money2(na,'AED')+'</b><div class="mute">Cash in hand of every day moves by '+(na-oa>0?'+':'−')+money2(Math.abs(na-oa),'AED')+'.</div></div>';
+  if(nd!==od)ch+='<div class="rb">Opening DT wallet: '+money2(od,'DT')+' → <b>'+money2(nd,'DT')+'</b><div class="mute">DT stock of every day moves by '+(nd-od>0?'+':'−')+money2(Math.abs(nd-od),'DT')+'.</div></div>';
+  if(!ch){V.unlock=false;toast('No change');render(true);return}
+  modal('<h3>Change opening balances?</h3>'+ch+'<div class="flag warn">Check this with Crown before saving.</div>','Yes, change',function(){
+    S.open.AED=na;S.open.DT=nd;V.unlock=false;save();toast('Opening balances saved');render(true)
+  })
+}
 function addAcct(){
   var al=($('naAl').value||'').split(',').map(function(x){return x.trim()}).filter(Boolean);
-  var r=addAccount(S,{code:$('naCode').value,type:$('naType').value,cur:$('naCur').value,aliases:al,rtl:$('naRtl').checked,open:{AED:$('naOA').value,INR:$('naOI').value}});
+  var r=addAccount(S,{code:$('naCode').value,type:$('naType').value,cur:$('naCur').value,aliases:al,rtl:$('naRtl').checked,open:V.unlock&&$('naOA')?{AED:$('naOA').value,INR:$('naOI').value}:{}});
   if(r.err){toast(r.err);return}
   save();toast(r.ok+' added');render()
 }
 function editAcct(code){
   var a=S.accounts[code];if(!a)return;
   var h='<h3>'+esc(code)+'</h3><label class="l">Other names (comma separated)</label><input type="text" id="eaAl" value="'+esc((a.aliases||[]).join(', '))+'">';
-  a.cur.forEach(function(c){h+='<label class="l">Opening '+c+' (+ we owe them, − they owe us)</label><input type="number" inputmode="decimal" step="any" id="eaO'+c+'" value="'+((a.open&&a.open[c])||0)+'">'});
+  a.cur.forEach(function(c){h+=V.unlock?'<label class="l">Opening '+c+' (+ we owe them, − they owe us)</label><input type="number" inputmode="decimal" step="any" id="eaO'+c+'" value="'+((a.open&&a.open[c])||0)+'">':'<div class="lockrow"><span>Opening '+c+' (locked)</span><b>'+money2((a.open&&a.open[c])||0,c)+'</b></div>'});
   if(a.type!=='partner')h+='<label class="mute"><input type="checkbox" id="eaRtl"'+(a.rtl?' checked':'')+'> Retail (RTL)</label>';
   modal(h,'Save',function(){
     var al=$('eaAl').value.split(',').map(normCode).filter(Boolean),bad='';
     al.forEach(function(x){var f=findAcct(S,x);if(f&&f!==code)bad=x});
     if(bad){toast(bad+' is already used');return false}
-    a.aliases=al;a.cur.forEach(function(c){a.open[c]=r2(+$('eaO'+c).value||0)});
+    a.aliases=al;if(V.unlock)a.cur.forEach(function(c){a.open[c]=r2(+$('eaO'+c).value||0)});
     if($('eaRtl'))a.rtl=$('eaRtl').checked;
     save();toast('Saved');render(true)
   })
@@ -1010,7 +1079,7 @@ function editAcct(code){
 function doBackup(){
   var name='crown-backup-'+todayDubai()+'.json';
   var f=new File([exportJSON(S)],name,{type:'application/json'});
-  function done(){S.bak=Date.now();try{localStorage.setItem(KEY,exportJSON(S))}catch(e){}renderNudge();toast('Backup saved');if(V.tab==='day')render(true)}
+  function done(){S.bak=Date.now();try{localStorage.setItem(KEY,exportJSON(S))}catch(e){}renderNudge();toast('Backup saved');if(V.tab==='settings')render(true)}
   if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:name}).then(done).catch(function(){})}
   else{var a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);document.body.removeChild(a)},1500);done()}
 }
@@ -1033,7 +1102,7 @@ function loadSample(){
 }
 
 /* ----- events ----- */
-document.addEventListener('input',function(e){var t=e.target;if(t.classList&&t.classList.contains('acin'))suggest(t);if(t.id==='aedAcct')showBal('aedAcct','AED','aedBal');if(t.id==='inrOut')showBal('inrOut','INR','inrOutBal');if(t.id==='inrIn')showBal('inrIn','INR','inrInBal');if(t.id==='stAcct'){V.stmt.acct=t.value}});
+document.addEventListener('input',function(e){var t=e.target;if(t.classList&&t.classList.contains('acin'))suggest(t);if(t.hasAttribute&&(t.hasAttribute('data-wh')||t.id==='wh_on'||t.id==='wh_oa'))whereInput(t);if(t.id==='aedAcct')showBal('aedAcct','AED','aedBal');if(t.id==='inrOut')showBal('inrOut','INR','inrOutBal');if(t.id==='inrIn')showBal('inrIn','INR','inrInBal');if(t.id==='stAcct'){V.stmt.acct=t.value}});
 document.addEventListener('change',function(e){
   var t=e.target;
   if(t.id==='date'){if(validDate(t.value))V.date=t.value;render(true);return}
@@ -1055,7 +1124,10 @@ document.addEventListener('click',function(e){
   if(a==='aeddir'){V.aed.dir=v;[].forEach.call(document.querySelectorAll('[data-act=aeddir]'),function(x){x.classList.toggle('on',x.getAttribute('data-v')===v)});return}
   if(a==='fold'){var cd=t.closest('.card'),open=cd.classList.contains('folded');cd.classList.toggle('folded',!open);t.querySelector('.fx').textContent=open?'▾':'▸';V.fold[v]=open;return}
   if(a==='narr'){var ni=$(t.getAttribute('data-t'));if(ni){ni.value=v;ni.focus()}return}
-  if(a==='setopen'){setOpen();return}
+  if(a==='settings'){setTab('settings');return}
+  if(a==='unlock'){modal('<h3>Unlock opening balances?</h3><div class="flag warn">Opening balances feed every balance in the app. Change them only at the start, or to fix a mistake you have checked with Crown.</div>','Unlock',function(){V.unlock=true;render(true)});return}
+  if(a==='lock'){V.unlock=false;render(true);return}
+  if(a==='saveplaces'){var pl=$('plNames').value.split(',').map(function(x){return x.trim()}).filter(function(x,i,ar){return x&&ar.indexOf(x)===i});if(!pl.length){toast('Type at least one name');return}S.places=pl;save();toast('Saved');render(true);return}
   if(a==='gotoday'){V.date=todayDubai();render(true);return}
   if(a==='sheetimg'){sheetPicture();return}
   if(a==='aedsave'){aedSave();return}
@@ -1074,7 +1146,7 @@ document.addEventListener('click',function(e){
   if(a==='stimg'){var code=findAcct(S,V.stmt.acct),rg=perRange(),st=statement(S,code,V.stmt.cur,rg[0],rg[1]);shareCanvas(stmtCanvas(code,V.stmt.cur,st,V.stmt.per==='all'?'All entries':perLabel(rg)),code+'-'+V.stmt.cur+'-'+todayDubai());return}
   if(a==='addacct'){addAcct();return}
   if(a==='editacct'){editAcct(v);return}
-  if(a==='saveopen'){S.open.DT=r2(+$('opDT').value||0);save();toast('Saved');render(true);return}
+  if(a==='saveopen'){saveOpening();return}
   if(a==='backup'){doBackup();return}
   if(a==='sample'){loadSample();return}
   if(a==='setrate'){
