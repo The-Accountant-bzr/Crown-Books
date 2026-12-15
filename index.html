@@ -78,6 +78,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .dl .n{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}.dl .fn,.dl .pv{text-align:center;color:var(--mute)}.dl .pv{font-weight:700;color:var(--ink)}
 .dl.wide{display:block}.dl small{font-size:9px;color:var(--mute)}
 .sheet td.dd{white-space:nowrap}
+.tbal{width:100%;border-collapse:separate;border-spacing:0;font-size:14.5px}
+.tbal th{font-size:12px;letter-spacing:.12em;text-align:center;padding:8px 4px;border-bottom:2px solid currentColor;background:none}
+.tbal td{padding:8px 4px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.tbal td.tl{font-weight:600;color:var(--acc)}.tbal td.tl span{cursor:pointer}
+.tbal td.n{text-align:right;font-weight:600}
+.tbal td:nth-child(2){padding-right:12px;border-right:1px solid var(--line)}.tbal td:nth-child(3){padding-left:12px}
+.tbal tr.tt td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;padding-top:10px;color:var(--mute)}.tbal tr.tt td.n{font-size:15px}
+.tnet{margin-top:10px;padding:10px 12px;background:var(--bg);border-radius:12px;display:flex;justify-content:space-between;font-size:14px;color:var(--mute)}.tnet b{font-size:16px}
 .dtop button{flex:none;border:0;background:var(--bg);color:var(--bad);font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px}
 .dgrid{display:grid;gap:6px}
 .dgrid.g4{grid-template-columns:1.3fr 1.2fr 1fr .9fr}.dgrid.g5{grid-template-columns:1.15fr 1.05fr .9fr .85fr .95fr}.dgrid.g2{grid-template-columns:1fr 1fr}
@@ -593,7 +601,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-16.7';
+var APP_VERSION='2026-12-16.8';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -972,15 +980,16 @@ function perRange(){
 function boxHtml(label,big,small,act,v){
   return'<button class="box"'+(act?' data-act="'+act+'" data-v="'+v+'"':'')+'><label>'+label+'</label><b>'+big+'</b><small>'+small+'</small></button>'
 }
+function oiTxt(b,c){return Math.abs(b)<0.005?'0':b<0?'<span class="oo">OUT '+money(-b,c)+'</span>':'<span class="ii">IN '+money(b,c)+'</span>'}
 function renderLedger(){
   var h='<div class="boxes">'
    +boxHtml('Crown AED position',money(stockPos(S,'AED'),'AED'),'cash in the office','','')
    +boxHtml('DT stock',money(stockPos(S,'DT'),'DT'),'USDT','dtfold','')
-   +boxHtml('Aman AED',esc(words(bal(S,'AMAN','AED'),'AED')),'tap for statement','openacct','AMAN')
-   +boxHtml('AZ (Aman INR)',esc(words(bal(S,'AZ','INR'),'INR')),'tap for statement','openacct','AZ')
+   +boxHtml('Aman AED',oiTxt(bal(S,'AMAN','AED'),'AED'),'tap for statement','openacct','AMAN')
+   +boxHtml('AZ (Aman INR)',oiTxt(bal(S,'AZ','INR'),'INR'),'tap for statement','openacct','AZ')
    +'</div>';
   h+=card('lgFind','Account statement','<div class="fld"><input type="text" class="acin" id="stAcct" data-cur="" autocomplete="off" autocapitalize="characters" placeholder="Search an account code" value="'+esc(V.stmt.acct)+'"><div class="chips sugg"></div></div>',true);
-  h+=card('lgBal','Open balances (who owes whom)',balList(),false);
+  h+=card('lgBal','Trial balance',balList(),true);
   var code=findAcct(S,V.stmt.acct);
   if(code){
     var a=S.accounts[code];if(a.cur.indexOf(V.stmt.cur)<0)V.stmt.cur=a.cur[0];
@@ -1005,12 +1014,20 @@ function renderLedger(){
 }
 function signed(n,cur){return n<0?'<span class="oo">−'+money2(-n,cur)+'</span>':n>0?'<span class="ii">'+money2(n,cur)+'</span>':'0'}
 function balList(){
-  var h='';
-  ['AED','INR'].forEach(function(c){
-    var rows=[];Object.keys(S.accounts).sort().forEach(function(k){var a=S.accounts[k];if(a.cur.indexOf(c)<0)return;var b=bal(S,k,c);if(Math.abs(b)>=0.005)rows.push([k,b])});
-    h+='<div class="mute" style="margin-top:8px"><b>'+c+'</b></div>';
-    h+=rows.length?'<table class="sheet">'+rows.map(function(r){return'<tr><td><span data-act="openacct" data-v="'+esc(r[0])+'" style="color:var(--acc)">'+esc(r[0])+'</span></td><td class="n">'+esc(words(r[1],c))+'</td></tr>'}).join('')+'</table>':'<div class="mute">All settled</div>'
-  });
+  var tb=V.tb||(V.tb={cur:'AED',sort:'az'}),c=tb.cur,outs=[],ins=[];
+  Object.keys(S.accounts).forEach(function(k){var a=S.accounts[k];if(a.cur.indexOf(c)<0)return;var b=bal(S,k,c);if(b<=-0.005)outs.push([k,-b]);else if(b>=0.005)ins.push([k,b])});
+  function srt(x,y){return tb.sort==='big'?y[1]-x[1]||(x[0]<y[0]?-1:1):tb.sort==='small'?x[1]-y[1]||(x[0]<y[0]?-1:1):(x[0]<y[0]?-1:x[0]>y[0]?1:0)}
+  outs.sort(srt);ins.sort(srt);
+  var to=r2(outs.reduce(function(a,r){return a+r[1]},0)),ti=r2(ins.reduce(function(a,r){return a+r[1]},0)),n=Math.max(outs.length,ins.length);
+  function chip(act,v,l,on){return'<button type="button" class="chip'+(on?' on':'')+'" data-act="'+act+'" data-v="'+v+'">'+l+'</button>'}
+  var h='<div class="chips">'+chip('tbcur','AED','AED',c==='AED')+chip('tbcur','INR','INR',c==='INR')+'<span style="flex:1"></span></div>'
+   +'<div class="chips">'+chip('tbsort','az','A to Z',tb.sort==='az')+chip('tbsort','big','Largest first',tb.sort==='big')+chip('tbsort','small','Smallest first',tb.sort==='small')+'</div>';
+  if(!n)return h+'<div class="mute">All settled. No open balances in '+c+'.</div>';
+  function cell(r,cls){return r?'<td class="tl"><span data-act="openacct" data-v="'+esc(r[0])+'">'+esc(r[0])+'</span></td><td class="n '+cls+'">'+money2(r[1],c)+'</td>':'<td></td><td></td>'}
+  h+='<div class="scroll"><table class="tbal"><tr><th colspan="2" class="oo">OUT</th><th colspan="2" class="ii">IN</th></tr>';
+  for(var i=0;i<n;i++)h+='<tr>'+cell(outs[i],'oo')+cell(ins[i],'ii')+'</tr>';
+  h+='<tr class="tt"><td>Total</td><td class="n oo">'+money2(to,c)+'</td><td>Total</td><td class="n ii">'+money2(ti,c)+'</td></tr></table></div>'
+   +'<div class="tnet">IN minus OUT <b class="'+(ti-to<0?'oo':'ii')+'">'+(ti-to<0?'−':'')+money2(Math.abs(r2(ti-to)),c)+'</b></div>';
   return h
 }
 function dtLedger(){
@@ -1156,8 +1173,8 @@ function dayViewCard(dt){
 }
 function renderDay(){
   var d=V.date,ym=monthOf(d),pt=profitTotals(S,ym+'-01',ym+'-31'),pd=profitTotals(S,d,d);
-  var h=card('dyDate','Date of this sheet','<div class="lockrow" style="border:0"><span><b style="font-size:20px">'+esc(fd(d))+'</b><br><span class="mute">'+(d===todayDubai()?'Today, locked':'Not today, locked')+'</span></span><button class="btn sec sm" data-act="chdate">Change date</button></div>'+(V.pinned||d!==todayDubai()?'<div style="height:8px"></div><button class="btn sec" data-act="gotoday">Back to today</button>':''),true);
-  h+=card('dyDays','Posted days',daysList(),true);
+  var h='';
+  h+=card('dyDays','Posted days',daysList()+'<div class="mute" style="margin-top:10px">Need to enter a day that has nothing posted yet?</div><div class="two" style="margin-top:6px"><button class="btn sec sm" data-act="chdate">Pick another date</button>'+(V.pinned||V.date!==todayDubai()?'<button class="btn sec sm" data-act="gotoday">Back to today</button>':'<span></span>')+'</div>',true);
   if(V.dayView)h+=dayViewCard(V.dayView);
   var sd=profitSummary(S,d,d),sm=profitSummary(S,ym+'-01',ym+'-31');
   function prow(l,x,y,cls){return'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+l+'</td><td class="n">'+x+'</td><td class="n">'+y+'</td></tr>'}
@@ -1377,6 +1394,8 @@ document.addEventListener('click',function(e){
   if(a==='editgrp'){editGrp(v);return}
   if(a==='openacct'){V.stmt.acct=v;var ac=S.accounts[v];V.stmt.cur=ac.cur[0];setTab('ledger');return}
   if(a==='dtfold'){V.fold.lgDT=true;render(true);var dc=document.querySelector('[data-fold=lgDT]');if(dc&&dc.scrollIntoView)dc.scrollIntoView();return}
+  if(a==='tbcur'){V.tb=V.tb||{cur:'AED',sort:'az'};V.tb.cur=v;render(true);return}
+  if(a==='tbsort'){V.tb=V.tb||{cur:'AED',sort:'az'};V.tb.sort=v;render(true);return}
   if(a==='stcur'){V.stmt.cur=v;render(true);return}
   if(a==='stper'){V.stmt.per=v;render(true);return}
   if(a==='stimg'){var code=findAcct(S,V.stmt.acct),rg=perRange(),st=statement(S,code,V.stmt.cur,rg[0],rg[1]);shareCanvases(stCanvases(code,V.stmt.cur,st,V.stmt.per==='all'?'All entries':perLabel(rg)),code+'-'+V.stmt.cur+'-'+todayDubai(),code+' '+V.stmt.cur+' statement');return}
