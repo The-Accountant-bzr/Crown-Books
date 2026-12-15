@@ -549,7 +549,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-15.5';
+var APP_VERSION='2026-12-15.6';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -637,7 +637,7 @@ function renderNudge(){
   n.style.display=due?'block':'none';
   n.innerHTML=due?'No backup in the last day. <b data-act="backup" style="text-decoration:underline">Back up now</b>':''
 }
-function setTab(t,keep){V.tab=t;if(t!=='settings')V.unlock=false;[].forEach.call(document.querySelectorAll('#bnav button'),function(b){b.className=b.getAttribute('data-tab')===t?'on':''});render(keep)}
+function setTab(t,keep){V.tab=t;try{if(t!=='settings')localStorage.setItem(KEY+'.tab',t)}catch(e){}if(t!=='settings')V.unlock=false;[].forEach.call(document.querySelectorAll('#bnav button'),function(b){b.className=b.getAttribute('data-tab')===t?'on':''});render(keep)}
 function render(keep){
   renderTop();renderNudge();
   var fn={aed:renderAed,inr:renderInr,deals:renderDeals,ledger:renderLedger,day:renderDay,settings:renderSettings}[V.tab];
@@ -1248,7 +1248,8 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden&&!V.
 window.addEventListener('beforeunload',function(){});
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 try{if('serviceWorker' in navigator&&/^https?:/.test(location.protocol))navigator.serviceWorker.register('sw.js')}catch(e){}
-setTab('deals');
+var startTab='aed';try{var st0=localStorage.getItem(KEY+'.tab');if(['aed','inr','deals','ledger','day'].indexOf(st0)>=0)startTab=st0}catch(e){}
+setTab(startTab);
 
 </script>
 </body>
