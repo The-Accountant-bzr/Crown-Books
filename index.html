@@ -66,11 +66,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .box label{font-size:11px;color:var(--mute);display:block}.box b{font-size:19px;display:block;font-variant-numeric:tabular-nums}.box small{font-size:12px;color:var(--mute)}
 .bnav{position:fixed;left:0;right:0;bottom:0;background:var(--card);box-shadow:0 -4px 18px rgba(20,30,60,.08);display:flex;gap:2px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:6}
 .bnav button{flex:1;border:0;background:none;color:var(--mute);font-size:12px;font-weight:700;padding:9px 2px;border-radius:10px}
+.bnav button{position:relative;transition:background .15s}
 .bnav button.on{color:var(--acc);background:rgba(31,79,216,.12)}
+.bnav button.on::after{content:'';position:absolute;left:30%;right:30%;top:2px;height:3px;border-radius:3px;background:var(--acc)}
 .drow{border-left:5px solid var(--bad);border-radius:14px;background:var(--card);box-shadow:var(--sh);padding:10px 10px 10px 12px;margin:10px 0}
 .drow.ok{border-left-color:var(--in)}.drow.hold{border-left-color:var(--mute);opacity:.75}
 .dtop{display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:8px;min-width:0}
 .dtop b{flex:none}.ell{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+.dtop button{flex:none;border:0;background:var(--bg);color:var(--bad);font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px}
 .dgrid{display:grid;gap:6px}
 .dgrid.g4{grid-template-columns:1.3fr 1.2fr 1fr .9fr}.dgrid.g5{grid-template-columns:1.15fr 1.05fr .9fr .85fr .95fr}.dgrid.g2{grid-template-columns:1fr 1fr}
 .dgrid label{font-size:10px;color:var(--mute);display:block;margin:0 0 2px 2px}
@@ -585,7 +588,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-16.5';
+var APP_VERSION='2026-12-16.6';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
