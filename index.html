@@ -204,9 +204,9 @@ function parseLine(raw){
     if(m[4])L.flags.push('suffix:'+m[4]);
     L.side=/^(sale|sell|sold)$/i.test(m[2])?'S':'B';return L
   }
-  m=s.match(/^(dt|crown)\s*[-–:]?\s*([\d,]+(?:\.\d+)?)\s*(?:[@x*×✖÷➗]\s*)?(.*)$/i);
-  if(m&&!/\d/.test(m[3])){
-    L.kind='leftover';L.name=m[1].toUpperCase();L.cur=/^dt$/i.test(m[1])?'DT':'AED';L.vol=numTok(m[2]).v;
+  m=s.match(/^(?:az\s*[.\-:]\s*)?(dt|crown)\s*[-–:]?\s*([\d,]+(?:\.\d+)?)?\s*(?:[@x*×✖÷➗]\s*)?(.*)$/i);
+  if(m&&!/\d/.test(m[3])&&(m[2]||/^[-–:.@x*×✖÷➗\s]*(?:[vp][-–:.\s]*)?$/i.test(m[3]))){
+    L.kind='leftover';L.name=m[1].toUpperCase();L.cur=/^dt$/i.test(m[1])?'DT':'AED';L.vol=m[2]?numTok(m[2]).v:null;
     var lm0=m[3].match(/(?:^|[\s.\-])([vp])\s*\.?\s*$/i);if(lm0)L.letter=lm0[1].toLowerCase();return L
   }
   var rest=s,name='';
@@ -375,8 +375,19 @@ function planBlock(S,b){
       if(L.flags.indexOf('aedq')>=0&&!L.okSettle)err('Small rate '+L.rate+': is this DT settled in AED? Choose in the "Settle in" box.',L)
     });
     left.forEach(function(L){
+      if(L.vol==null){L.fill=true;return}
       if(!(L.vol>0)){err('Leftover line needs a volume.',L);return}
       tot[L.cur].L+=L.vol
+    });
+    ['AED','DT'].forEach(function(c){
+      var fl=left.filter(function(L){return L.fill&&L.cur===c});
+      if(fl.length>1){err('Only one '+c+' leftover line can be blank.',fl[1]);return}
+      if(!fl.length)return;
+      var t=tot[c],need=r2(Math.abs(t.B-t.S)-t.L);
+      fl[0].filled=need>0?need:0;
+      if(need<-TOL){err(c+' leftover lines are more than the difference between bought and sold.',fl[0]);return}
+      t.L+=fl[0].filled;
+      P.info.push('Leftover '+c+' line has no volume. Filled in as '+money(fl[0].filled,c)+' (bought minus sold).')
     });
     if(nonAman||left.length){
       ['AED','DT'].forEach(function(c){
@@ -552,7 +563,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-16.3';
+var APP_VERSION='2026-12-16.4';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
