@@ -549,7 +549,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-15.4';
+var APP_VERSION='2026-12-15.5';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1037,19 +1037,30 @@ function renderDay(){
   return h
 }
 /* ----- Settings (opening balances are locked) ----- */
+function accOpenTable(edit){
+  var rows=Object.keys(S.accounts).sort().map(function(k){
+    var a=S.accounts[k];
+    return'<tr><td><b>'+esc(k)+'</b></td>'+['AED','INR'].map(function(c){
+      if(a.cur.indexOf(c)<0)return'<td class="n mute">-</td>';
+      var v=r2((a.open&&a.open[c])||0);
+      return edit?'<td class="n"><input type="number" inputmode="decimal" step="any" id="ob_'+esc(k)+'_'+c+'" value="'+v+'" style="width:100%;padding:6px"></td>':'<td class="n">'+(v?money2(v,c):'<span class="mute">0</span>')+'</td>'
+    }).join('')+'</tr>'
+  }).join('');
+  return'<h2 style="margin:14px 0 4px">Account opening balances</h2><div class="mute">+ means we owe them. − means they owe us.</div><div class="scroll"><table class="sheet"><tr><th>Account</th><th class="n">AED</th><th class="n">INR</th></tr>'+rows+'</table></div>'
+}
 function lockedOpening(){
   var h='';
   if(!V.unlock){
     h+='<div class="flag warn" style="margin-top:0">Locked. These numbers feed every balance in the app, so they are kept away from accidental changes.</div>'
      +'<div class="lockrow"><span>Opening AED cash (office, before the first entry)</span><b>'+money2(S.open.AED||0,'AED')+'</b></div>'
      +'<div class="lockrow"><span>Opening DT wallet (before the first entry)</span><b>'+money2(S.open.DT||0,'DT')+'</b></div>'
-     +'<div style="height:10px"></div><button class="btn sec" data-act="unlock">Unlock to change</button>';
+     +accOpenTable(false)+'<div style="height:10px"></div><button class="btn sec" data-act="unlock">Unlock to change</button>';
     return h
   }
   return'<div class="flag bad" style="margin-top:0">Unlocked. A change here moves the balance of every day.</div>'
    +'<label class="l">Opening AED cash (office, before the first entry)</label><input type="number" inputmode="decimal" step="any" id="opAED" value="'+(S.open.AED||0)+'">'
    +'<label class="l">Opening DT wallet (before the first entry)</label><input type="number" inputmode="decimal" step="any" id="opDT" value="'+(S.open.DT||0)+'">'
-   +'<div class="two" style="margin-top:10px"><button class="btn sec" data-act="lock">Lock again</button><button class="btn" data-act="saveopen">Save</button></div>'
+   +accOpenTable(true)+'<div class="two" style="margin-top:10px"><button class="btn sec" data-act="lock">Lock again</button><button class="btn" data-act="saveopen">Save</button></div>'
 }
 function renderSettings(){
   var h=card('stOpen','Opening balances',lockedOpening(),true);
@@ -1063,19 +1074,26 @@ function renderSettings(){
    +'<div style="height:8px"></div><button class="btn" data-act="addacct">Add account</button></details>'
    +'<div style="height:6px"></div><table class="sheet">'+Object.keys(S.accounts).sort().map(function(k){var a=S.accounts[k];return'<tr><td><b>'+esc(k)+'</b>'+(a.aliases&&a.aliases.length?'<div class="mute">also '+esc(a.aliases.join(', '))+'</div>':'')+'</td><td class="mute">'+esc(a.type)+(a.rtl?' · RTL':'')+'<br>'+a.cur.join(' + ')+'</td><td class="act"><button data-act="editacct" data-v="'+esc(k)+'">Edit</button></td></tr>'}).join('')+'</table>',false);
   h+=card('stPlaces','Where cash is: place names','<div class="mute">The boxes shown in "Where cash is" on the AED cash tab. Separate names with commas.</div><input type="text" id="plNames" value="'+esc(S.places.join(', '))+'"><div style="height:8px"></div><button class="btn sec" data-act="saveplaces">Save names</button>',false);
-  h+=card('stBak','Backup','<div class="mute">Last backup: '+(S.bak?esc(new Date(S.bak).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})):'never')+'</div><div style="height:8px"></div><button class="btn" data-act="backup">Save backup file</button><div style="height:8px"></div><label class="btn sec" style="display:block;text-align:center">Restore from a backup file<input type="file" id="restoreFile" accept=".json,application/json" style="display:none"></label>',true);
+  h+=card('stBak','Backup','<div class="mute">Last backup: '+(S.bak?esc(new Date(S.bak).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})):'never')+'</div><div class="mute" style="margin-top:4px">The file is locked with a password you choose. To share data with Crown\'s bookkeeper: save a locked backup, send the file, and give the password by voice. Restoring REPLACES everything on that phone.</div><div style="height:8px"></div><button class="btn" data-act="backup">Save backup file</button><div style="height:8px"></div><label class="btn sec" style="display:block;text-align:center">Restore from a backup file<input type="file" id="restoreFile" accept=".json,application/json" style="display:none"></label>',true);
   h+='<div class="mute" style="text-align:center;margin:14px">Crown Cash Entry beta · version '+APP_VERSION+'</div>';
   return h
 }
 function saveOpening(){
   var a=$('opAED').value,d=$('opDT').value;
   if(a===''||d===''||isNaN(+a)||isNaN(+d)){toast('Type both numbers');return}
-  var na=r2(+a),nd=r2(+d),oa=r2(S.open.AED||0),od=r2(S.open.DT||0),ch='';
+  var na=r2(+a),nd=r2(+d),oa=r2(S.open.AED||0),od=r2(S.open.DT||0),ch='',acc=[],bad=false;
+  Object.keys(S.accounts).forEach(function(code){var ac=S.accounts[code];ac.cur.forEach(function(c){
+    var el=$('ob_'+code+'_'+c);if(!el)return;
+    if(el.value===''||isNaN(+el.value)){bad=true;return}
+    var nv=r2(+el.value),ov=r2((ac.open&&ac.open[c])||0);if(nv!==ov)acc.push({code:code,c:c,ov:ov,nv:nv})})});
+  if(bad){toast('Every opening box needs a number (0 is fine)');return}
   if(na!==oa)ch+='<div class="rb">Opening AED cash: '+money2(oa,'AED')+' → <b>'+money2(na,'AED')+'</b><div class="mute">Cash in hand of every day moves by '+(na-oa>0?'+':'−')+money2(Math.abs(na-oa),'AED')+'.</div></div>';
   if(nd!==od)ch+='<div class="rb">Opening DT wallet: '+money2(od,'DT')+' → <b>'+money2(nd,'DT')+'</b><div class="mute">DT stock of every day moves by '+(nd-od>0?'+':'−')+money2(Math.abs(nd-od),'DT')+'.</div></div>';
+  acc.forEach(function(x){ch+='<div class="rb"><b>'+esc(x.code)+' '+x.c+'</b>: '+esc(words(x.ov,x.c))+' → <b>'+esc(words(x.nv,x.c))+'</b></div>'});
   if(!ch){V.unlock=false;toast('No change');render(true);return}
   modal('<h3>Change opening balances?</h3>'+ch+'<div class="flag warn">Check this with Crown before saving.</div>','Yes, change',function(){
-    S.open.AED=na;S.open.DT=nd;V.unlock=false;save();toast('Opening balances saved');render(true)
+    S.open.AED=na;S.open.DT=nd;acc.forEach(function(x){var ac=S.accounts[x.code];ac.open=ac.open||{};ac.open[x.c]=x.nv});
+    V.unlock=false;save();toast('Opening balances saved');render(true)
   })
 }
 function delAcct(code){
@@ -1104,24 +1122,68 @@ function editAcct(code){
     save();toast('Saved');render(true)
   })
 }
-function doBackup(){
-  var name='crown-backup-'+todayDubai()+'.json';
-  var f=new File([exportJSON(S)],name,{type:'application/json'});
+/* ----- locked (encrypted) backup: AES-256-GCM, key from a password (PBKDF2) ----- */
+function b64(buf){var s='',a=new Uint8Array(buf);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s)}
+function unb64(t){var s=atob(t),a=new Uint8Array(s.length);for(var i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a}
+function cryptoKey(pw,salt,iter){
+  return crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']).then(function(k){
+    return crypto.subtle.deriveKey({name:'PBKDF2',salt:salt,iterations:iter,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])})
+}
+function lockText(text,pw){
+  var salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12)),iter=250000;
+  return cryptoKey(pw,salt,iter).then(function(k){return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},k,new TextEncoder().encode(text))})
+   .then(function(ct){return JSON.stringify({crownLocked:1,kdf:'PBKDF2-SHA256',iter:iter,salt:b64(salt),iv:b64(iv),data:b64(ct)})})
+}
+function unlockText(o,pw){
+  return cryptoKey(pw,unb64(o.salt),o.iter).then(function(k){return crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(o.iv)},k,unb64(o.data))}).then(function(b){return new TextDecoder().decode(b)})
+}
+function deliverBackup(text,name){
+  var f=new File([text],name,{type:'application/json'});
   function done(){S.bak=Date.now();try{localStorage.setItem(KEY,exportJSON(S))}catch(e){}renderNudge();toast('Backup saved');if(V.tab==='settings')render(true)}
-  if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:name}).then(done).catch(function(){})}
-  else{var a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);document.body.removeChild(a)},1500);done()}
+  function dl(){var a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);document.body.removeChild(a)},1500);done()}
+  if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:name}).then(done).catch(function(e){if(e&&e.name!=='AbortError')dl()})}
+  else dl()
+}
+function doBackup(){
+  if(!(window.crypto&&crypto.subtle)){backupPlainAsk();return}
+  modal('<h3>Save a locked backup</h3><div class="mute">Only a person who knows this password can open the file. If you forget the password, nobody can open it, not even me. Tell the password to Crown\'s bookkeeper by voice, not in the same chat as the file.</div>'
+   +'<label class="l">Password (at least 6 characters)</label><input type="password" id="bkPw" autocomplete="new-password">'
+   +'<label class="l">Type it again</label><input type="password" id="bkPw2" autocomplete="new-password">'
+   +'<div style="margin-top:10px"><a href="#" data-act="backupplain" style="font-size:13px;color:var(--mute)">Save without a password (not private)</a></div>','Save locked backup',function(){
+    var p1=$('bkPw').value,p2=$('bkPw2').value;
+    if(p1.length<6){toast('Use at least 6 characters');return false}
+    if(p1!==p2){toast('The two passwords are not the same');return false}
+    var name='crown-backup-'+todayDubai()+'-locked.json';
+    lockText(exportJSON(S),p1).then(function(t){deliverBackup(t,name)}).catch(function(){toast('Could not lock the backup')})
+  })
+}
+function backupPlainAsk(){
+  modal('<h3>Save without a password?</h3><div class="flag bad">Anyone who gets this file can read every account and balance.</div>','Save anyway',function(){deliverBackup(exportJSON(S),'crown-backup-'+todayDubai()+'.json')})
 }
 function restoreFile(file){
   var rd=new FileReader();
   rd.onload=function(){
-    var r=importJSON(String(rd.result));
-    if(r.err){modal('<h3>Cannot restore</h3><div class="flag bad">'+esc(r.err)+'</div>',null,null,'Close');return}
-    modal('<h3>Restore this backup?</h3><div class="mute">It has '+Object.keys(r.ok.accounts).length+' accounts and '+r.ok.post.length+' postings. Your current data is kept as a safety copy first.</div>','Restore',function(){
-      try{localStorage.setItem(KEY+'.before-restore',exportJSON(S))}catch(e){}
-      S=r.ok;S.bak=Date.now();save();V.blocks=[];toast('Restored');render()
-    })
+    var txt=String(rd.result),o=null;try{o=JSON.parse(txt)}catch(e){}
+    if(o&&o.crownLocked){askRestorePw(o);return}
+    restoreText(txt)
   };
   rd.readAsText(file)
+}
+function askRestorePw(o,again){
+  if(!(window.crypto&&crypto.subtle)){modal('<h3>Cannot open</h3><div class="flag bad">This phone cannot unlock the file here. Open the app from its https link.</div>',null,null,'Close');return}
+  modal('<h3>This backup is locked</h3>'+(again?'<div class="flag bad">Wrong password, or the file is damaged. Try again.</div>':'')+'<label class="l">Password</label><input type="password" id="rsPw" autocomplete="off">','Unlock',function(){
+    var pw=$('rsPw').value;if(!pw){toast('Type the password');return false}
+    unlockText(o,pw).then(function(t){restoreText(t)}).catch(function(){askRestorePw(o,true)})
+  })
+}
+function restoreText(txt){
+  var r=importJSON(txt);
+  if(r.err){modal('<h3>Cannot restore</h3><div class="flag bad">'+esc(r.err)+'</div>',null,null,'Close');return}
+  var last='';r.ok.post.forEach(function(p){if(p.date>last)last=p.date});
+  modal('<h3>Restore this backup?</h3><div class="mute">It has '+Object.keys(r.ok.accounts).length+' accounts and '+r.ok.post.length+' postings'+(last?', latest entry '+esc(fd(last)):'')+'.</div><div class="flag warn">This REPLACES everything on this phone. A safety copy of the current data is kept first.</div>','Restore',function(){
+    try{localStorage.setItem(KEY+'.before-restore',exportJSON(S))}catch(e){}
+    S=r.ok;S.bak=Date.now();save();V.blocks=[];toast('Restored');render()
+  })
 }
 /* ----- events ----- */
 document.addEventListener('input',function(e){var t=e.target;if(t.classList&&t.classList.contains('acin'))suggest(t);if(t.hasAttribute&&(t.hasAttribute('data-wh')||t.id==='wh_on'||t.id==='wh_oa'))whereInput(t);if(t.id==='aedAcct')showBal('aedAcct','AED','aedBal');if(t.id==='inrOut')showBal('inrOut','INR','inrOutBal');if(t.id==='inrIn')showBal('inrIn','INR','inrInBal');if(t.id==='stAcct'){V.stmt.acct=t.value}});
@@ -1140,6 +1202,7 @@ document.addEventListener('change',function(e){
 document.addEventListener('click',function(e){
   var t=e.target.closest?e.target.closest('[data-act],[data-tab]'):null;if(!t)return;
   var tab=t.getAttribute('data-tab');if(tab){setTab(tab);return}
+  if(t.tagName==='A')e.preventDefault();
   var a=t.getAttribute('data-act'),v=t.getAttribute('data-v'),bi=t.getAttribute('data-b'),ri=t.getAttribute('data-r');
   if(a==='pick'){var inp=t.parentNode.parentNode.querySelector('.acin');inp.value=v;t.parentNode.innerHTML='';inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));return}
   if(a==='aeddir'){V.aed.dir=v;[].forEach.call(document.querySelectorAll('[data-act=aeddir]'),function(x){x.classList.toggle('on',x.getAttribute('data-v')===v)});return}
@@ -1171,6 +1234,7 @@ document.addEventListener('click',function(e){
   if(a==='stper'){V.stmt.per=v;render(true);return}
   if(a==='stimg'){var code=findAcct(S,V.stmt.acct),rg=perRange(),st=statement(S,code,V.stmt.cur,rg[0],rg[1]);shareCanvas(stmtCanvas(code,V.stmt.cur,st,V.stmt.per==='all'?'All entries':perLabel(rg)),code+'-'+V.stmt.cur+'-'+todayDubai());return}
   if(a==='addacct'){addAcct();return}
+  if(a==='backupplain'){backupPlainAsk();return}
   if(a==='editacct'){editAcct(v);return}
   if(a==='saveopen'){saveOpening();return}
   if(a==='backup'){doBackup();return}
