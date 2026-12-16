@@ -251,7 +251,7 @@ function parseLine(raw){
     }
   }
   name=name.replace(/\s*([-.])\s*/g,'$1');
-  rest=rest.replace(/\b(?:aed|usdt|dt)\s+(?:sale|sell|sold|purchase|buy|bought)\b/ig,' ').replace(/[-–]{2,}/g,'-');
+  rest=rest.replace(/\b(?:aed|usdt|dt)\s+(sale|sell|sold|purchase|buy|bought)\b/ig,function(_,w){L.sideWord=/^(sale|sell|sold)$/i.test(w)?'S':'B';return' '}).replace(/[-–]{2,}/g,'-');
   if(L.via&&/^[-–:.\s]*$/.test(rest)){L.kind='azblank';L.name=normCode(name);L.side='B';return L}
   m=L.via?rest.match(/^[-–:.\s]*([\d,]+(?:\.\d+)?)\s*(?:[-–:.\s]*([vp]))?[-–:.\s]*$/i):null;
   if(m){L.kind='line';L.name=normCode(name);L.op='div';L.vol=numTok(m[1]).v;L.rate=null;if(m[2])L.letter=m[2].toLowerCase();return L}
@@ -283,6 +283,7 @@ function finishBlock(b){
       if(L.op==='div'){L.side=L.letter?(L.letter==='p'?'S':'B'):(L.seg>0?'B':'S')}
       else{
         L.side=L.letter?(L.letter==='p'?'S':'B'):null;
+        if(L.sideWord){if(L.side&&L.side!==L.sideWord)L.flags.push('wordside');L.side=L.sideWord}
         var r=L.rate;
         if(r>=50)L.cur='DT';else if(r>=20&&r<=40)L.cur='AED';else if(r>0&&r<10){L.cur='DT';L.settle='AED';L.flags.push('aedq')}
       }
@@ -328,7 +329,7 @@ function planBlock(S,b){
   b.lines.forEach(function(L){
     if(L.kind==='bad')err('Cannot read this line. Fix the text and read the message again: '+L.raw,L);
     if(L.flags.indexOf('slash')>=0&&!L.okRate)warn('The rate has a slash. It was read as '+L.rate+'. Check it, then tick "rate is right".',L);
-    L.flags.forEach(function(f){if(f.indexOf('suffix:')===0)err('The volume has "'+f.slice(7)+'" after it. Type the full number.',L);if(f==='tail')err('Extra numbers after the rate. The line may be broken. Fix the text.',L)})
+    L.flags.forEach(function(f){if(f.indexOf('suffix:')===0)err('The volume has "'+f.slice(7)+'" after it. Type the full number.',L);if(f==='wordside')P.info.push('The line says "aed '+(L.sideWord==='S'?'sale':'purchase')+'" but is marked '+String(L.letter).toUpperCase()+'. Read as '+(L.sideWord==='S'?'a sale (Crown sells)':'a purchase (Crown buys)')+'.');if(f==='tail')err('Extra numbers after the rate. The line may be broken. Fix the text.',L)})
   });
   if(b.type!=='div'&&b.type!=='mul')return fin();
   var lines=b.lines.filter(function(L){return L.kind==='line'||L.kind==='azblank'||L.kind==='aman'});
@@ -406,11 +407,10 @@ function planBlock(S,b){
       } else if(rr){
         var il2=infoLine[0];
         if(Math.abs(il2.vol-amt)>1)err('The AZ line says '+money(il2.vol,'INR')+' but '+money(L.vol,'AED')+' × '+L.rate+' = '+money(amt,'INR')+'.',il2);
-        var cd=L.side==='B'?'in':'out';
-        post(L.name,'INR',cd,il2.vol,narr,L);
-        post('AZ','INR',cd==='in'?'out':'in',il2.vol,'INR rcvd '+money(il2.vol,'INR')+' ('+L.name+')',il2);
+        var zd=L.side==='B'?'in':'out';
+        post('AZ','INR',zd,il2.vol,'INR rcvd '+money(il2.vol,'INR')+' ('+L.name+') for AED '+money(L.vol,'AED')+' @ '+L.rate,il2);
         P.tally.push({cur:'INR',lines:[['Line (volume × rate)',amt],['AZ line',r2(il2.vol)]],diff:r2(amt-il2.vol),ok:Math.abs(amt-il2.vol)<=1,note:'Rounding up to ₹1 is accepted'});
-        P.info.push('One AED line with an AZ line. '+L.name+' INR ledger '+(cd==='in'?'IN':'OUT')+' '+money(il2.vol,'INR')+', AZ INR '+(cd==='in'?'OUT':'IN')+' '+money(il2.vol,'INR')+', Crown AED stock '+(L.side==='B'?'up':'down')+' '+money(L.vol,'AED')+'.')
+        P.info.push('One AED line with an AZ line: the INR came through AZ at once. AZ INR '+(zd==='in'?'IN':'OUT')+' '+money(il2.vol,'INR')+', Crown AED stock '+(L.side==='B'?'up':'down')+' '+money(L.vol,'AED')+'. '+L.name+' gets no entry.')
       } else if(L.settle==='AED'&&L.cur==='DT'){
         post(L.name,'AED',L.side==='B'?'in':'out',amt,narr,L)
       } else {
@@ -628,7 +628,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-16.13';
+var APP_VERSION='2026-12-16.14';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
