@@ -88,6 +88,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tbal.one td{padding:9px 6px}.tbal.one tr.gh td{font-size:12px;font-weight:700;letter-spacing:.12em;padding:12px 6px 6px;border-bottom:2px solid currentColor;border-right:0}.tbal.one tr.gh td.n{font-size:13px;letter-spacing:0}.tbal.one tr.gh small{font-weight:400;letter-spacing:0}
 .tbal.one td:nth-child(2),.tbal.one td:nth-child(3){border-right:0;padding-left:6px;padding-right:6px}
 .fr{padding:9px 0;border-bottom:1px solid var(--line)}.fr1{display:flex;align-items:baseline;gap:6px}.fr1 b{margin-left:auto;font-variant-numeric:tabular-nums}.fr1 small{color:var(--mute)}.fr2{font-size:12.5px;margin-top:2px}.tlk{font-weight:700;color:var(--acc)}
+.tbal.tend td{border-right:0!important;padding-left:6px!important;padding-right:6px!important}[data-fold=dyView]{scroll-margin-top:170px}
+.tbal.tend{margin-top:12px;border-top:2px solid var(--ink)}.tbal.tend td{padding:9px 6px;font-weight:600}.tbal.tend td:first-child{color:var(--mute)}
+.fr.tap{cursor:pointer;border-radius:10px;padding:10px 6px}.fr.tap:active{background:var(--bg)}.fr .go{color:var(--acc);font-weight:600;white-space:nowrap}
 .tnet{margin-top:10px;padding:10px 12px;background:var(--bg);border-radius:12px;display:flex;justify-content:space-between;font-size:14px;color:var(--mute)}.tnet b{font-size:16px}
 .dtop button{flex:none;border:0;background:var(--bg);color:var(--bad);font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px}
 .dgrid{display:grid;gap:6px}
@@ -604,7 +607,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-16.10';
+var APP_VERSION='2026-12-16.11';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1025,8 +1028,8 @@ function findHtml(q){
   if(!hits.length)return'<div class="mute">No entry found.</div>';
   var n=V.fndN||15,shown=hits.slice(0,n);
   return'<div class="mute" style="margin-bottom:4px">'+hits.length+' found'+(hits.length>n?'. Showing the latest '+n+'.':'')+'</div>'+shown.map(function(e){
-    var lk=S.accounts[e.code]?'<span data-act="openacct" data-v="'+esc(e.code)+'" class="tlk">'+esc(e.code)+'</span>':'<span class="tlk" style="color:var(--ink)">'+esc(e.code)+'</span>';
-    return'<div class="fr"><div class="fr1">'+lk+' <small>'+e.cur+'</small><b class="'+(e.dir==='out'?'oo':'ii')+'">'+(e.dir==='out'?'OUT':'IN')+' '+money2(e.amt,e.cur)+'</b></div><div class="mute fr2">'+esc(fd(e.date))+' · '+esc(e.src)+(e.narr?' · '+esc(e.narr):'')+'</div></div>'
+    var from=e.code+' '+e.cur+' '+(e.dir==='out'?'OUT':'IN')+' '+money2(e.amt,e.cur);
+    return'<div class="fr tap" data-act="findday" data-v="'+esc(e.date)+'" data-from="'+esc(from)+'"><div class="fr1"><span class="tlk">'+esc(e.code)+'</span> <small>'+e.cur+'</small><b class="'+(e.dir==='out'?'oo':'ii')+'">'+(e.dir==='out'?'OUT':'IN')+' '+money2(e.amt,e.cur)+'</b></div><div class="mute fr2">'+esc(fd(e.date))+' · '+esc(e.src)+(e.narr?' · '+esc(e.narr):'')+' <span class="go">Open day ›</span></div></div>'
   }).join('')+(hits.length>n?'<button class="btn sec" style="margin-top:8px" data-act="fndmore">Show '+Math.min(15,hits.length-n)+' more</button>':'')
 }
 function fndChips(){var src=V.fndSrc||'all';return'<div class="chips">'+FND_SRC.map(function(x){return'<button type="button" class="chip'+(x[0]===src?' on':'')+'" data-act="fndsrc" data-v="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>'}
@@ -1039,7 +1042,7 @@ function renderLedger(){
    +boxHtml('AZ (Aman INR)',oiTxt(bal(S,'AZ','INR'),'INR'),'tap for statement','openacct','AZ')
    +'</div>';
   h+=card('lgFind','Account statement','<div class="fld"><input type="text" class="acin" id="stAcct" data-cur="" autocomplete="off" autocapitalize="characters" placeholder="Search an account code" value="'+esc(V.stmt.acct)+'"><div class="chips sugg"></div></div>',true);
-  h+=(V.fndOpen?card('lgEntry','Find an entry',fndChips()+'<input type="text" id="fnd" autocomplete="off" placeholder="Amount, name, narration or date" value="'+esc(V.fndQ||'')+'"><div class="mute" style="margin:6px 2px">Pick a book above, then type an amount (like 250.58), an account code, a word from the narration, or a date (like 15-Dec).</div><div id="fndRes">'+findHtml(V.fndQ||'')+'</div><button class="btn sec" style="margin-top:10px" data-act="findclose">Close</button>',true):'<button class="btn sec" style="margin:12px 0;background:var(--card);box-shadow:var(--sh);color:var(--acc);font-weight:700" data-act="findopen">Find an entry</button>');
+  h+=(V.fndOpen?card('lgEntry','Find an entry',fndChips()+'<input type="text" id="fnd" autocomplete="off" placeholder="Amount, name, narration or date" value="'+esc(V.fndQ||'')+'"><div class="mute" style="margin:6px 2px">Pick a book, then type an amount (like 250.58), an account code, a word from the narration, or a date (like 15-Dec). Tap a result to open that day.</div><div id="fndRes">'+findHtml(V.fndQ||'')+'</div><button class="btn sec" style="margin-top:10px" data-act="findclose">Close</button>',true):'<button class="btn sec" style="margin:12px 0;background:var(--card);box-shadow:var(--sh);color:var(--acc);font-weight:700" data-act="findopen">Find an entry</button>');
   h+=card('lgBal','Trial balance',balList(),true);
   var code=findAcct(S,V.stmt.acct);
   if(code){
@@ -1079,7 +1082,7 @@ function balList(){
   if(outs.length)h+='<tr class="gh oo"><td>OUT <small>('+outs.length+')</small></td><td class="n">'+money2(to,c)+'</td></tr>'+outs.map(function(r){return line(r,'oo')}).join('');
   if(ins.length)h+='<tr class="gh ii"><td>IN <small>('+ins.length+')</small></td><td class="n">'+money2(ti,c)+'</td></tr>'+ins.map(function(r){return line(r,'ii')}).join('');
   h+='</table></div>'
-   +'<div class="tnet">OUT minus IN <b class="'+(to-ti>0?'oo':'ii')+'">'+(to-ti<0?'−':'')+money2(Math.abs(r2(to-ti)),c)+'</b></div>';
+   +'<table class="tbal tend"><tr><td>Total OUT</td><td class="n oo">'+money2(to,c)+'</td></tr><tr><td>Total IN</td><td class="n ii">'+money2(ti,c)+'</td></tr></table><div class="tnet">OUT minus IN <b class="'+(to-ti>0?'oo':'ii')+'">'+(to-ti<0?'−':'')+money2(Math.abs(r2(to-ti)),c)+'</b></div>';
   return h
 }
 function dtLedger(){
@@ -1214,7 +1217,7 @@ function daysList(){
 }
 function dayViewCard(dt){
   var a=aedDay(dt),ni=inrDay(dt),deals=S.blocks.filter(function(b){return(b.type==='div'||b.type==='mul')&&b.date===dt}).sort(function(x,y){return x.at-y.at});
-  var h='<div class="two"><div class="box"><label>Opening cash</label><b>'+money2(a.open,'AED')+'</b></div><div class="box"><label>Closing cash</label><b>'+money2(a.close,'AED')+'</b></div></div>'
+  var h=(V.dayFrom?'<div class="flag okf">From your search: <b>'+esc(V.dayFrom)+'</b></div>':'')+'<div class="two" style="margin-bottom:10px"><button class="btn sec" data-act="dayclose">Close view</button><button class="btn" data-act="reopen" data-v="'+dt+'">Reopen to edit</button></div><div class="two"><div class="box"><label>Opening cash</label><b>'+money2(a.open,'AED')+'</b></div><div class="box"><label>Closing cash</label><b>'+money2(a.close,'AED')+'</b></div></div>'
    +'<h2 style="margin:12px 0 6px">AED cash book</h2>'+aedSheet(a,dt)
    +'<h2 style="margin:12px 0 6px">INR cash book</h2>'+inrSheet(ni,dt)
    +'<h2 style="margin:12px 0 6px">Deals ('+deals.length+')</h2>'+dealRows(deals,true)
@@ -1429,9 +1432,10 @@ document.addEventListener('click',function(e){
   if(a==='saveplaces'){var pl=$('plNames').value.split(',').map(function(x){return x.trim()}).filter(function(x,i,ar){return x&&ar.indexOf(x)===i});if(!pl.length){toast('Type at least one name');return}S.places=pl;save();toast('Saved');render(true);return}
   if(a==='gotoday'){V.date=todayDubai();V.pinned=false;render(true);return}
   if(a==='chdate'){modal('<h3>Change the working date?</h3><div class="flag warn">Every new entry gets this date. Use it only to enter a missed day. You can go back to today in one tap.</div><label class="l">Date</label><input type="date" id="newDate" value="'+V.date+'">','Use this date',function(){var v=$('newDate').value;if(!validDate(v)){toast('Pick a valid date');return false}V.date=v;V.pinned=v!==todayDubai();toast('Working date '+fd(v));render(true)});return}
-  if(a==='dayview'){V.dayView=v;render(true);var dvc=document.querySelector('[data-fold=dyView]');if(dvc&&dvc.scrollIntoView)dvc.scrollIntoView();return}
-  if(a==='dayclose'){V.dayView='';render(true);return}
-  if(a==='reopen'){V.date=v;V.pinned=v!==todayDubai();V.dayView='';V.fold.aedSheet=true;setTab('aed');toast('Day reopened: '+fd(v));return}
+  if(a==='findday'){V.dayView=v;V.dayFrom=t.getAttribute('data-from')||'';V.fold.dyView=true;setTab('day');var dvc2=document.querySelector('[data-fold=dyView]');if(dvc2&&dvc2.scrollIntoView)dvc2.scrollIntoView();return}
+  if(a==='dayview'){V.dayFrom='';V.dayView=v;render(true);var dvc=document.querySelector('[data-fold=dyView]');if(dvc&&dvc.scrollIntoView)dvc.scrollIntoView();return}
+  if(a==='dayclose'){V.dayView='';V.dayFrom='';render(true);return}
+  if(a==='reopen'){V.dayFrom='';V.date=v;V.pinned=v!==todayDubai();V.dayView='';V.fold.aedSheet=true;setTab('aed');toast('Day reopened: '+fd(v));return}
   if(a==='delacct'){delAcct(v);return}
   if(a==='sheetimg'){sheetPicture();return}
   if(a==='aedsave'){aedSave();return}
