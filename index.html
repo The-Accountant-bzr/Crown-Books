@@ -379,6 +379,8 @@ function planBlock(S,b){
   } else {
     var tot={AED:{S:0,B:0,L:0},DT:{S:0,B:0,L:0}};
     var nonAman=0;
+    var cand=lines.filter(function(L){return L.kind==='line'&&L.cur==='AED'&&findAcct(S,L.name)!=='AMAN'});
+    var retailRcvd=infoLine.length===1&&lines.length===1&&cand.length===1;
     lines.forEach(function(L){
       if(L.kind==='azblank'){err('An AZ line with no volume only works in ➗ groups.',L);return}
       if(L.kind==='aman')infoCheck(L);
@@ -389,8 +391,9 @@ function planBlock(S,b){
       var amt=r2(L.vol*L.rate),isAman=findAcct(S,L.name)==='AMAN';
       if(L.kind==='aman'&&!isAman){err('Unknown account '+L.name+'. An AED sale line must start with Aman (or Babu).',L);return}
       var narr=money(L.vol,L.cur)+' '+L.cur+' × '+L.rate;
-      if(L.kind!=='aman'&&!isAman)nonAman++;
-      if(!isAman){tot[L.cur][L.side]+=L.vol}
+      var rr=retailRcvd&&L===cand[0];
+      if(L.kind!=='aman'&&!isAman&&!rr)nonAman++;
+      if(!isAman&&!rr){tot[L.cur][L.side]+=L.vol}
       P.moves.push({date:date,cur:L.cur,dir:L.side==='B'?'in':'out',qty:L.vol,rate:L.rate,layer:L.side==='B',consume:L.side==='S',pos:true,name:L.name,narr:(L.side==='B'?'Bought ':'Sold ')+narr+(L.name?' ('+L.name+')':'')});
       if(L.cur==='AED')P.rates.push({date:date,aed:L.vol,rate:L.rate});
       if(isAman){
@@ -400,6 +403,14 @@ function planBlock(S,b){
         var il=infoLine[0];
         if(il&&Math.abs(il.vol-amt)>1)err('The AZ line says '+money(il.vol,'INR')+' but '+money(L.vol,'AED')+' × '+L.rate+' = '+money(amt,'INR')+'.',il);
         if(!il)warn('No "inr rcvd" line. AZ is posted at '+money(amt,'INR')+'.',L);
+      } else if(rr){
+        var il2=infoLine[0];
+        if(Math.abs(il2.vol-amt)>1)err('The AZ line says '+money(il2.vol,'INR')+' but '+money(L.vol,'AED')+' × '+L.rate+' = '+money(amt,'INR')+'.',il2);
+        var cd=L.side==='B'?'in':'out';
+        post(L.name,'INR',cd,il2.vol,narr,L);
+        post('AZ','INR',cd==='in'?'out':'in',il2.vol,'INR rcvd '+money(il2.vol,'INR')+' ('+L.name+')',il2);
+        P.tally.push({cur:'INR',lines:[['Line (volume × rate)',amt],['AZ line',r2(il2.vol)]],diff:r2(amt-il2.vol),ok:Math.abs(amt-il2.vol)<=1,note:'Rounding up to ₹1 is accepted'});
+        P.info.push('One AED line with an AZ line. '+L.name+' INR ledger '+(cd==='in'?'IN':'OUT')+' '+money(il2.vol,'INR')+', AZ INR '+(cd==='in'?'OUT':'IN')+' '+money(il2.vol,'INR')+', Crown AED stock '+(L.side==='B'?'up':'down')+' '+money(L.vol,'AED')+'.')
       } else if(L.settle==='AED'&&L.cur==='DT'){
         post(L.name,'AED',L.side==='B'?'in':'out',amt,narr,L)
       } else {
@@ -617,7 +628,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-16.12';
+var APP_VERSION='2026-12-16.13';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1265,15 +1276,17 @@ function renderDay(){
 }
 /* ----- Settings (opening balances are locked) ----- */
 function accOpenTable(edit){
-  var rows=Object.keys(S.accounts).sort().map(function(k){
+  var rows=[];
+  Object.keys(S.accounts).sort().forEach(function(k){
     var a=S.accounts[k];
-    return'<tr><td><b>'+esc(k)+'</b></td>'+['AED','INR'].map(function(c){
-      if(a.cur.indexOf(c)<0)return'<td class="n mute">-</td>';
-      var v=r2((a.open&&a.open[c])||0);
-      return edit?'<td class="n"><input type="number" inputmode="decimal" step="any" id="ob_'+esc(k)+'_'+c+'" value="'+v+'" style="width:100%;padding:6px"></td>':'<td class="n">'+(v?money2(v,c):'<span class="mute">0</span>')+'</td>'
-    }).join('')+'</tr>'
-  }).join('');
-  return'<h2 style="margin:14px 0 4px">Account opening balances</h2><div class="mute">+ means we owe them. − means they owe us.</div><div class="scroll"><table class="sheet"><tr><th>Account</th><th class="n">AED</th><th class="n">INR</th></tr>'+rows+'</table></div>'
+    ['AED','INR'].forEach(function(c){
+      if(a.cur.indexOf(c)<0)return;
+      var v=r2((a.open&&a.open[c])||0),side=v<0?'out':'in',ab=Math.abs(v);
+      if(edit)rows.push('<tr><td><b>'+esc(k)+'</b> <small class="mute">'+c+'</small></td><td class="n"><input type="number" inputmode="decimal" step="any" min="0" id="ob_'+esc(k)+'_'+c+'" value="'+ab+'" style="width:100%;padding:6px"></td><td><select id="obs_'+esc(k)+'_'+c+'" style="padding:6px 2px 6px 6px;width:84px;min-width:84px"><option value="out"'+(side==='out'?' selected':'')+'>OUT</option><option value="in"'+(side==='in'?' selected':'')+'>IN</option></select></td></tr>');
+      else rows.push('<tr><td><b>'+esc(k)+'</b> <small class="mute">'+c+'</small></td><td class="n" colspan="2">'+(v?'<span class="'+(v<0?'oo':'ii')+'">'+(v<0?'OUT ':'IN ')+money2(ab,c)+'</span>':'<span class="mute">0</span>')+'</td></tr>')
+    })
+  });
+  return'<h2 style="margin:14px 0 4px">Account opening balances</h2><div class="mute">Type the amount and pick the side, OUT or IN, the same side the entries use.</div><div class="scroll"><table class="sheet"><tr><th>Account</th><th class="n">Amount</th><th>Side</th></tr>'+rows.join('')+'</table></div>'
 }
 function lockedOpening(){
   var h='';
@@ -1312,11 +1325,12 @@ function saveOpening(){
   Object.keys(S.accounts).forEach(function(code){var ac=S.accounts[code];ac.cur.forEach(function(c){
     var el=$('ob_'+code+'_'+c);if(!el)return;
     if(el.value===''||isNaN(+el.value)){bad=true;return}
-    var nv=r2(+el.value),ov=r2((ac.open&&ac.open[c])||0);if(nv!==ov)acc.push({code:code,c:c,ov:ov,nv:nv})})});
+    var se=$('obs_'+code+'_'+c),nv=r2(Math.abs(+el.value)*(se&&se.value==='out'?-1:1)),ov=r2((ac.open&&ac.open[c])||0);if(nv!==ov)acc.push({code:code,c:c,ov:ov,nv:nv})})});
   if(bad){toast('Every opening box needs a number (0 is fine)');return}
   if(na!==oa)ch+='<div class="rb">Opening AED cash: '+money2(oa,'AED')+' → <b>'+money2(na,'AED')+'</b><div class="mute">Cash in hand of every day moves by '+(na-oa>0?'+':'−')+money2(Math.abs(na-oa),'AED')+'.</div></div>';
   if(nd!==od)ch+='<div class="rb">Opening DT wallet: '+money2(od,'DT')+' → <b>'+money2(nd,'DT')+'</b><div class="mute">DT stock of every day moves by '+(nd-od>0?'+':'−')+money2(Math.abs(nd-od),'DT')+'.</div></div>';
-  acc.forEach(function(x){ch+='<div class="rb"><b>'+esc(x.code)+' '+x.c+'</b>: '+esc(words(x.ov,x.c))+' → <b>'+esc(words(x.nv,x.c))+'</b></div>'});
+  function oi(v,c){return v===0?'0':(v<0?'OUT ':'IN ')+money2(Math.abs(v),c)}
+  acc.forEach(function(x){ch+='<div class="rb"><b>'+esc(x.code)+' '+x.c+'</b>: '+oi(x.ov,x.c)+' → <b>'+oi(x.nv,x.c)+'</b></div>'});
   if(!ch){V.unlock=false;toast('No change');render(true);return}
   modal('<h3>Change opening balances?</h3>'+ch+'<div class="flag warn">Check this with Crown before saving.</div>','Yes, change',function(){
     S.open.AED=na;S.open.DT=nd;acc.forEach(function(x){var ac=S.accounts[x.code];ac.open=ac.open||{};ac.open[x.c]=x.nv});
