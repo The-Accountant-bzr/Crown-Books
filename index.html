@@ -232,11 +232,12 @@ function parseLine(raw){
     if(m[4])L.flags.push('suffix:'+m[4]);
     L.side=/^(sale|sell|sold)$/i.test(m[2])?'S':'B';return L
   }
-  m=s.match(/^(?:az\s*[.\-:]\s*)?(dt|crown)\s*[-–:]?\s*([\d,]+(?:\.\d+)?)?\s*(?:[@x*×✖÷➗]\s*)?(.*)$/i);
-  if(m&&!/\d/.test(m[3])&&(m[2]||/^[-–:.@x*×✖÷➗\s]*(?:[vp][-–:.\s]*)?$/i.test(m[3]))){
-    L.kind='leftover';L.name=m[1].toUpperCase();L.cur=/^dt$/i.test(m[1])?'DT':'AED';L.vol=m[2]?numTok(m[2]).v:null;
-    var lm0=m[3].match(/(?:^|[\s.\-])([vp])\s*\.?\s*$/i);if(lm0)L.letter=lm0[1].toLowerCase();return L
-  }
+  m=s.match(/^(?:az\s*[.\-:]\s*)?(dt|crown)\s*[-–:]?\s*([\d,]+(?:\.\d+)?)?\s*(?:\(\s*([\d,]+(?:\.\d+)?)\s*\)\s*)?(?:[@x*×✖÷➗]\s*)?(.*)$/i);
+  if(m){var lt=m[4].replace(/\b(irupu|iruppu|stock|balance|bal|left|leftover)\b/ig,' ');
+  if(!/\d/.test(lt)&&(m[2]||/^[-–:.@x*×✖÷➗\s]*(?:[vp][-–:.\s]*)?$/i.test(lt))){
+    L.kind='leftover';L.name=m[1].toUpperCase();L.cur=/^dt$/i.test(m[1])?'DT':'AED';L.vol=m[2]?numTok(m[2]).v:null;L.cost=m[3]?numTok(m[3]).v:null;
+    var lm0=lt.match(/(?:^|[\s.\-])([vp])\s*\.?\s*$/i);if(lm0)L.letter=lm0[1].toLowerCase();return L
+  }}
   var rest=s,name='';
   m=s.match(/^az\s*\(\s*([^)]*?)\s*\)\s*(.*)$/i);
   if(m){L.via='AZ';name=m[1];rest=m[2]}
@@ -249,7 +250,11 @@ function parseLine(raw){
       else{m=s.match(/^rtl\s*\.\s*(.*)$/i);if(m){L.rtl=true;rest=m[1]}}
     }
   }
+  name=name.replace(/\s*([-.])\s*/g,'$1');
+  rest=rest.replace(/\b(?:aed|usdt|dt)\s+(?:sale|sell|sold|purchase|buy|bought)\b/ig,' ').replace(/[-–]{2,}/g,'-');
   if(L.via&&/^[-–:.\s]*$/.test(rest)){L.kind='azblank';L.name=normCode(name);L.side='B';return L}
+  m=L.via?rest.match(/^[-–:.\s]*([\d,]+(?:\.\d+)?)\s*(?:[-–:.\s]*([vp]))?[-–:.\s]*$/i):null;
+  if(m){L.kind='line';L.name=normCode(name);L.op='div';L.vol=numTok(m[1]).v;L.rate=null;if(m[2])L.letter=m[2].toLowerCase();return L}
   m=rest.match(GEN);
   if(!m)return L;
   var nm=(name||m[1]||'').replace(/[-–:.\s]+$/,'');
@@ -292,6 +297,7 @@ function parseMessage(text,todayStr){
   String(text||'').split(/\r?\n/).forEach(function(raw){
     var t=raw.trim();
     if(!t){if(cur&&cur.lines.length)blank=true;return}
+    if(/^[*_~\s]*correction[*_~\s:.\-]*$/i.test(t)){start(cur?cur.date:todayStr,'C');cur.corr=true;return}
     var h=t.match(HDR);
     if(h){var y=+h[3];if(y<100)y+=2000;start(y+'-'+z2(+h[2])+'-'+z2(+h[1]),h[4]);return}
     if(!cur)start(todayStr,null);
@@ -316,6 +322,7 @@ function planBlock(S,b){
   }
   function nar(vol,op,rate){return money(vol,'AED')+' '+(op==='div'?'÷':'×')+' '+rate}
   if(b.err)err(b.err);
+  if(b.corr)P.info.push('This is a correction block. If it replaces a group you already posted, take that group back first (Deals tab, Edit or Delete).');
   if(!validDate(date))err('The date '+date+' is not valid. Fix the header date.');
   if(S.blocks.some(function(x){return x.hash===b.hash})){P.dup=true;if(!b.allowDup)err('This group was already posted. Tick "post again" only if it is really a new group.')}
   b.lines.forEach(function(L){
@@ -421,7 +428,10 @@ function planBlock(S,b){
         var diff=r2(t.B-t.S);
         P.tally.push({cur:c,lines:[['Bought',r2(t.B)],['Sold',r2(t.S)],['Leftover line',r2(t.L)]],diff:r2(Math.abs(diff)-t.L),ok:Math.abs(Math.abs(diff)-t.L)<=TOL,note:'Bought minus sold = '+money(diff,c)+', leftover line = '+money(t.L,c)});
         if(Math.abs(Math.abs(diff)-t.L)>TOL)err(c+' volumes do not match: bought '+money(t.B,c)+', sold '+money(t.S,c)+', leftover line '+money(t.L,c)+'. Difference '+money(diff,c)+'.')
-        else if(t.L>0)P.info.push(c+' leftover '+money(t.L,c)+' stays in Crown stock.')
+        else if(t.L>0){
+          P.info.push(diff>=0?c+' leftover '+money(t.L,c)+' stays in Crown stock.':c+' '+money(t.L,c)+' is taken from Crown stock (sold more than bought).');
+          left.forEach(function(L2){if(L2.cur===c&&L2.cost){var bv=0,bs=0;b.lines.forEach(function(X){if(X.kind==='line'&&X.cur===c&&X.side==='B'&&X.rate){bv+=X.vol;bs+=X.vol*X.rate}});if(bv&&Math.abs(bs/bv-L2.cost)>0.005)P.info.push('The bracket rate '+L2.cost+' on the '+c+' leftover line is not the buy rate of this group (average '+r2(bs/bv)+'). Check it.')}})
+        }
       })
     }
   }
@@ -607,7 +617,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-16.11';
+var APP_VERSION='2026-12-16.12';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
