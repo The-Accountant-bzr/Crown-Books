@@ -28,7 +28,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 system-ui,-ap
 .oldday{display:none;max-width:560px;margin:6px auto 0}
 .card{background:var(--card);border-radius:18px;box-shadow:var(--sh);padding:14px;margin:12px 0}
 h2{font-size:12.5px;margin:0;color:var(--mute);text-transform:uppercase;letter-spacing:.09em}
-.fh{display:flex;align-items:center;justify-content:space-between;cursor:pointer;min-height:26px}
+.fh{display:flex;align-items:center;justify-content:space-between;cursor:pointer;min-height:40px;margin:-8px 0}
 .fx{font-size:12.5px;color:var(--acc);font-weight:600;padding:4px 2px;white-space:nowrap;margin-left:8px}
 .fb{margin-top:10px}
 .card.folded .fb{display:none}
@@ -92,7 +92,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tbal.tend{margin-top:12px;border-top:2px solid var(--ink)}.tbal.tend td{padding:9px 6px;font-weight:600}.tbal.tend td:first-child{color:var(--mute)}
 .fr.tap{cursor:pointer;border-radius:10px;padding:10px 6px}.fr.tap:active{background:var(--bg)}.fr .go{color:var(--acc);font-weight:600;white-space:nowrap}
 .tnet{margin-top:10px;padding:10px 12px;background:var(--bg);border-radius:12px;display:flex;justify-content:space-between;font-size:14px;color:var(--mute)}.tnet b{font-size:16px}
-.dtop button{flex:none;border:0;background:var(--bg);color:var(--bad);font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px}
+.dtop button{flex:none;border:0;background:var(--bg);color:var(--bad);font-size:13px;font-weight:600;padding:9px 14px;min-height:36px;border-radius:999px}
 .dgrid{display:grid;gap:6px}
 .dgrid.g4{grid-template-columns:1.3fr 1.2fr 1fr .9fr}.dgrid.g5{grid-template-columns:1.15fr 1.05fr .9fr .85fr .95fr}.dgrid.g2{grid-template-columns:1fr 1fr}
 .dgrid label{font-size:10px;color:var(--mute);display:block;margin:0 0 2px 2px}
@@ -106,6 +106,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .mcard h3{margin:0 0 8px;font-size:17px}
 .rb{padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
 .toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:40;display:none;max-width:90%}
+.nudge b,.oldday b{display:inline-block;padding:10px 6px;margin:-10px -6px}
 .nudge{background:var(--warnbg);color:var(--warn);padding:8px 12px;font-size:13px;display:none}
 details summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px 0}
 .fld{position:relative}
@@ -126,6 +127,13 @@ details summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px 0}
 .lockrow{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line)}
 .lockrow b{font-variant-numeric:tabular-nums}
 .cht{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+@media (max-width:359px){
+.top{padding:8px 8px 6px}.top .row{gap:5px}.top .ttl{font-size:15px;min-width:0}.dt{font-size:12px;padding:8px 8px}
+.dl{font-size:11.5px;gap:2px;grid-template-columns:.8fr .9fr .32fr .68fr .42fr 1.6fr}.dl small{display:none}
+.dtop{gap:4px}.dtop>b{font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dtop button{padding:9px 8px;font-size:12px}.dl .n{white-space:normal;word-break:break-word}.dl>*{min-width:0}.drow{padding:10px 8px}.dtop button{padding:9px 10px}
+.dgrid input,.dgrid select{font-size:13px;padding:7px 3px}
+.card{padding:12px 10px}
+}
 </style>
 </head>
 <body>
@@ -336,6 +344,24 @@ function planBlock(S,b){
   var infoLine=b.lines.filter(function(L){return L.kind==='inr'});
   var left=b.lines.filter(function(L){return L.kind==='leftover'});
 
+  var recvMode=b.type==='div'&&infoLine.length===1&&lines.length>0&&lines.every(function(L){return L.kind==='line'&&L.rate>0&&L.letter!=='p'&&L.via!=='AZ'});
+  if(recvMode){
+    left.forEach(function(L){err('A CROWN or DT leftover line is not used in ➗ groups.',L)});
+    var il3=infoLine[0],sumR=0;
+    if(!(il3.vol>0))err('The AZ line needs an INR amount.',il3);
+    lines.forEach(function(L){
+      if(!(L.vol>0)){err('This line needs an INR volume.',L);return}
+      var aed=r2(L.vol/L.rate);sumR+=L.vol;
+      post(L.name,'AED','in',aed,nar(L.vol,'div',L.rate),L);
+      P.rates.push({date:date,aed:L.vol/L.rate,rate:L.rate});
+      P.moves.push({date:date,cur:'AED',dir:'out',qty:aed,rate:L.rate,layer:false,consume:true,pos:false,name:L.name,narr:'Sold AED '+money(aed,'AED')+' @ '+L.rate+' to '+L.name+' (cash is in the cash book)'})
+    });
+    if(il3.vol>0)post('AZ','INR','out',il3.vol,'INR rcvd '+money(il3.vol,'INR')+' (AED sale)',il3);
+    P.tally.push({cur:'INR',lines:[['Customer lines',r2(sumR)],['AZ received',r2(il3.vol||0)]],diff:r2(sumR-(il3.vol||0)),ok:Math.abs(sumR-(il3.vol||0))<=1,note:'Rounding up to ₹1 is accepted'});
+    if(Math.abs(sumR-(il3.vol||0))>1)err('Volumes do not match: customer lines '+money(sumR,'INR')+' and AZ '+money(il3.vol||0,'INR')+'. Difference '+money(sumR-(il3.vol||0),'INR')+'.');
+    P.info.push('AED sale paid in INR through AZ. The customer AED ledger gets IN (it clears the cash book entry), AZ INR gets OUT. The cash book moves the AED cash, so the stock is not moved again.');
+    return fin()
+  }
   if(b.type==='div'){
     left.forEach(function(L){err('A CROWN or DT leftover line is not used in ➗ groups.',L)});
     var sales=lines.filter(function(L){return L.side==='S'}),purch=lines.filter(function(L){return L.side==='B'});
@@ -389,13 +415,12 @@ function planBlock(S,b){
       if(!(L.vol>0)){err('This line needs a volume.',L);return}
       if(!(L.rate>0)){err('This line needs a rate.',L);return}
       if(!L.cur){err('Choose AED or DT for this line.',L);return}
-      var amt=r2(L.vol*L.rate),isAman=findAcct(S,L.name)==='AMAN';
+      var amt=r2(L.vol*L.rate),isAman=findAcct(S,L.name)==='AMAN',rr=retailRcvd&&L===cand[0];
       if(L.kind==='aman'&&!isAman){err('Unknown account '+L.name+'. An AED sale line must start with Aman (or Babu).',L);return}
       var narr=money(L.vol,L.cur)+' '+L.cur+' × '+L.rate;
-      var rr=retailRcvd&&L===cand[0];
       if(L.kind!=='aman'&&!isAman&&!rr)nonAman++;
       if(!isAman&&!rr){tot[L.cur][L.side]+=L.vol}
-      P.moves.push({date:date,cur:L.cur,dir:L.side==='B'?'in':'out',qty:L.vol,rate:L.rate,layer:L.side==='B',consume:L.side==='S',pos:true,name:L.name,narr:(L.side==='B'?'Bought ':'Sold ')+narr+(L.name?' ('+L.name+')':'')});
+      if(!rr)P.moves.push({date:date,cur:L.cur,dir:L.side==='B'?'in':'out',qty:L.vol,rate:L.rate,layer:L.side==='B',consume:L.side==='S',pos:true,name:L.name,narr:(L.side==='B'?'Bought ':'Sold ')+narr+(L.name?' ('+L.name+')':'')});
       if(L.cur==='AED')P.rates.push({date:date,aed:L.vol,rate:L.rate});
       if(isAman){
         if(L.cur!=='AED'){err('Aman lines are AED only.',L);return}
@@ -407,10 +432,12 @@ function planBlock(S,b){
       } else if(rr){
         var il2=infoLine[0];
         if(Math.abs(il2.vol-amt)>1)err('The AZ line says '+money(il2.vol,'INR')+' but '+money(L.vol,'AED')+' × '+L.rate+' = '+money(amt,'INR')+'.',il2);
-        var zd=L.side==='B'?'in':'out';
-        post('AZ','INR',zd,il2.vol,'INR rcvd '+money(il2.vol,'INR')+' ('+L.name+') for AED '+money(L.vol,'AED')+' @ '+L.rate,il2);
+        var sold=L.side!=='B';
+        post(L.name,'AED',sold?'in':'out',L.vol,'AED '+money(L.vol,'AED')+' × '+L.rate+', INR '+money(il2.vol,'INR')+' via AZ',L);
+        post('AZ','INR',sold?'out':'in',il2.vol,'INR rcvd '+money(il2.vol,'INR')+' ('+L.name+') for AED '+money(L.vol,'AED')+' @ '+L.rate,il2);
+        P.moves.push({date:date,cur:'AED',dir:sold?'out':'in',qty:L.vol,rate:L.rate,layer:!sold,consume:sold,pos:false,name:L.name,narr:(sold?'Sold ':'Bought ')+narr+' (cash is in the cash book)'});
         P.tally.push({cur:'INR',lines:[['Line (volume × rate)',amt],['AZ line',r2(il2.vol)]],diff:r2(amt-il2.vol),ok:Math.abs(amt-il2.vol)<=1,note:'Rounding up to ₹1 is accepted'});
-        P.info.push('One AED line with an AZ line: the INR came through AZ at once. AZ INR '+(zd==='in'?'IN':'OUT')+' '+money(il2.vol,'INR')+', Crown AED stock '+(L.side==='B'?'up':'down')+' '+money(L.vol,'AED')+'. '+L.name+' gets no entry.')
+        P.info.push('Crown '+(sold?'sold':'bought')+' AED. '+L.name+' AED ledger '+(sold?'IN':'OUT')+' '+money(L.vol,'AED')+' (clears the cash book entry). AZ INR '+(sold?'OUT':'IN')+' '+money(il2.vol,'INR')+'. The cash book moves the AED cash, so the stock is not moved again.')
       } else if(L.settle==='AED'&&L.cur==='DT'){
         post(L.name,'AED',L.side==='B'?'in':'out',amt,narr,L)
       } else {
@@ -628,7 +655,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-16.14';
+var APP_VERSION='2026-12-17.1';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
