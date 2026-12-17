@@ -88,7 +88,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tbal.one td{padding:9px 6px}.tbal.one tr.gh td{font-size:12px;font-weight:700;letter-spacing:.12em;padding:12px 6px 6px;border-bottom:2px solid currentColor;border-right:0}.tbal.one tr.gh td.n{font-size:13px;letter-spacing:0}.tbal.one tr.gh small{font-weight:400;letter-spacing:0}
 .tbal.one td:nth-child(2),.tbal.one td:nth-child(3){border-right:0;padding-left:6px;padding-right:6px}
 .fr{padding:9px 0;border-bottom:1px solid var(--line)}.fr1{display:flex;align-items:baseline;gap:6px}.fr1 b{margin-left:auto;font-variant-numeric:tabular-nums}.fr1 small{color:var(--mute)}.fr2{font-size:12.5px;margin-top:2px}.tlk{font-weight:700;color:var(--acc)}
-.tbal.tend td{border-right:0!important;padding-left:6px!important;padding-right:6px!important}[data-fold=dyView]{scroll-margin-top:170px}
+.tbal.tend td{border-right:0!important;padding-left:6px!important;padding-right:6px!important}[data-fold=dyView],[data-fold=lgStmt],[data-fold=dyClose]{scroll-margin-top:170px}
 .tbal.tend{margin-top:12px;border-top:2px solid var(--ink)}.tbal.tend td{padding:9px 6px;font-weight:600}.tbal.tend td:first-child{color:var(--mute)}
 .fr.tap{cursor:pointer;border-radius:10px;padding:10px 6px}.fr.tap:active{background:var(--bg)}.fr .go{color:var(--acc);font-weight:600;white-space:nowrap}
 .tnet{margin-top:10px;padding:10px 12px;background:var(--bg);border-radius:12px;display:flex;justify-content:space-between;font-size:14px;color:var(--mute)}.tnet b{font-size:16px}
@@ -124,6 +124,8 @@ details summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px 0}
 .big{font-size:15px}
 .dt{font-size:14px;font-weight:600;background:var(--bg);border-radius:12px;padding:9px 12px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .gear{border:0;background:var(--bg);color:var(--ink);border-radius:12px;width:38px;height:38px;font-size:19px;flex:none}
+.tbal tr.tap{cursor:pointer}.tbal tr.tap:active td{background:var(--bg)}.tbal tr.tap .tl span{color:var(--acc);font-weight:600}
+.rv{border:1px solid var(--acc);border-radius:12px;padding:10px;margin-top:10px}.chk{display:flex;gap:8px;align-items:center;font-size:15px;margin:10px 0}.chk input{width:22px;height:22px}
 .lockrow{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line)}
 .lockrow b{font-variant-numeric:tabular-nums}
 .cht{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
@@ -178,7 +180,7 @@ function hashStr(s){var h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCode
 
 /* ---------- state and accounts ---------- */
 function newState(){
-  var S={v:1,seq:1,accounts:{},post:[],moves:[],profits:[],rates:[],blocks:[],dayRate:{},open:{AED:0,DT:0},where:{},places:['Office','Safe','Bank'],chg:0,bak:0};
+  var S={v:1,seq:1,accounts:{},post:[],moves:[],profits:[],rates:[],blocks:[],dayRate:{},open:{AED:0,DT:0},where:{},closed:{},places:['Office','Safe','Bank'],chg:0,bak:0};
   S.accounts.AMAN={code:'AMAN',type:'partner',cur:['AED'],aliases:['BABU'],rtl:false,open:{}};
   S.accounts.AZ={code:'AZ',type:'partner',cur:['INR'],aliases:['AMAN INR','AZ INR'],rtl:false,open:{}};
   return S
@@ -647,7 +649,7 @@ function importJSON(t){
   var x;try{x=JSON.parse(t)}catch(e){return{err:'This file is not a Crown backup (cannot read it).'}}
   if(!x||x.v!==1||!x.accounts||!Array.isArray(x.post)||!Array.isArray(x.moves))return{err:'This file is not a Crown backup.'}
   ['blocks','profits','rates'].forEach(function(k){if(!Array.isArray(x[k]))x[k]=[]});
-  x.dayRate=x.dayRate||{};x.open=x.open||{AED:0,DT:0};x.seq=x.seq||1;x.where=x.where||{};if(!Array.isArray(x.places)||!x.places.length)x.places=['Office','Safe','Bank'];
+  x.dayRate=x.dayRate||{};x.open=x.open||{AED:0,DT:0};x.seq=x.seq||1;x.where=x.where||{};x.closed=x.closed||{};if(!Array.isArray(x.places)||!x.places.length)x.places=['Office','Safe','Bank'];
   return{ok:x}
 }
 
@@ -655,7 +657,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-17.1';
+var APP_VERSION='2026-12-18.1';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -725,7 +727,7 @@ function aedDay(d){
 /* ----- top, nudge ----- */
 function renderTop(){
   var d=aedDay(V.date),today=todayDubai();
-  $('date').textContent='\uD83D\uDD12 '+fd(V.date);
+  $('date').textContent=fd(V.date)+(S.closed&&S.closed[V.date]?' · closed':'');
   $('opn').textContent=money(d.open,'AED');
   var b=$('bal');b.textContent=money(d.close,'AED');b.style.color=d.close<0?'var(--bad)':'';
   $('ballab').textContent=V.date===today?'Cash in hand now (AED)':'Closing cash (AED)';
@@ -789,6 +791,7 @@ function showBal(id,cur,out){
   o.textContent=code?code+' '+cur+': '+words(bal(S,code,cur),cur):(el.value?'Unknown account':'')
 }
 function aedSave(){
+  if(closedStop(V.date))return;
   var o={date:V.date,acct:$('aedAcct').value,amt:$('aedAmt').value,dir:V.aed.dir,narr:$('aedNarr').value.trim()};
   V.aed.acct=o.acct;V.aed.amt=o.amt;V.aed.narr=o.narr;
   var P=planAedCash(S,o);
@@ -869,6 +872,7 @@ function renderInr(){
   return card('inrNew','New INR entry',form,true)+card('inrSheet',sheetTitle(),inrSheet(day),true)
 }
 function inrSave(){
+  if(closedStop(V.date))return;
   var o={date:V.date,outAcct:$('inrOut').value,inAcct:$('inrIn').value,amt:$('inrAmt').value,narr:$('inrNarr').value.trim()};
   V.inr={out:o.outAcct,inn:o.inAcct,amt:o.amt,narr:o.narr};
   var P=planInrCash(S,o);
@@ -906,6 +910,7 @@ function dealRows(list,ro){
 }
 function editGrp(gid){
   var b=S.blocks.filter(function(x){return x.id===gid})[0];if(!b)return;
+  if(closedStop(b.date))return;
   var n=S.post.filter(function(p){return p.grp===gid}).length;
   modal('<h3>Edit this group?</h3><div class="rb">'+esc(fd(b.date))+(b.n?' · group '+esc(b.n):'')+'</div><div class="flag warn">This removes the '+n+' postings of this group and its stock moves. The message comes back into the Deals box so you can fix it and post again.</div>','Take back and edit',function(){
     var t=b.text;delGroup(S,gid);save();V.msg=t+(V.msg?'\n\n'+V.msg:'');V.blocks=[];V.plans=[];V.dayView=null;toast('Message is back in the box');setTab('deals')
@@ -1006,6 +1011,7 @@ function editField(bi,ri,f,val,checked){
 }
 function postBlock(bi){
   var b=V.blocks[bi];if(!b)return;
+  if(closedStop(b.date))return;
   var P=planBlock(S,b);
   if(!P.ok){renderPrev();return}
   var extra='';
@@ -1019,6 +1025,7 @@ function postBlock(bi){
 }
 function delGrp(gid){
   var b=S.blocks.filter(function(x){return x.id===gid})[0];if(!b)return;
+  if(closedStop(b.date))return;
   var n=S.post.filter(function(p){return p.grp===gid}).length;
   modal('<h3>Delete this entry?</h3><div class="rb">'+esc(fd(b.date))+' '+esc(b.sum||(b.text||'').split('\n')[0])+'</div><div class="flag warn">This removes '+n+' postings and its stock moves. It cannot be undone.</div>','Delete',function(){delGroup(S,gid);save();toast('Deleted');render(true)})
 }
@@ -1090,8 +1097,6 @@ function renderLedger(){
    +boxHtml('AZ (Aman INR)',oiTxt(bal(S,'AZ','INR'),'INR'),'tap for statement','openacct','AZ')
    +'</div>';
   h+=card('lgFind','Account statement','<div class="fld"><input type="text" class="acin" id="stAcct" data-cur="" autocomplete="off" autocapitalize="characters" placeholder="Search an account code" value="'+esc(V.stmt.acct)+'"><div class="chips sugg"></div></div>',true);
-  h+=(V.fndOpen?card('lgEntry','Find an entry',fndChips()+'<input type="text" id="fnd" autocomplete="off" placeholder="Amount, name, narration or date" value="'+esc(V.fndQ||'')+'"><div class="mute" style="margin:6px 2px">Pick a book, then type an amount (like 250.58), an account code, a word from the narration, or a date (like 15-Dec). Tap a result to open that day.</div><div id="fndRes">'+findHtml(V.fndQ||'')+'</div><button class="btn sec" style="margin-top:10px" data-act="findclose">Close</button>',true):'<button class="btn sec" style="margin:12px 0;background:var(--card);box-shadow:var(--sh);color:var(--acc);font-weight:700" data-act="findopen">Find an entry</button>');
-  h+=card('lgBal','Trial balance',balList(),true);
   var code=findAcct(S,V.stmt.acct);
   if(code){
     var a=S.accounts[code];if(a.cur.indexOf(V.stmt.cur)<0)V.stmt.cur=a.cur[0];
@@ -1110,6 +1115,8 @@ function renderLedger(){
     sh+='<button class="btn sec" data-act="stimg">Share statement image</button>';
     h+=card('lgStmt',esc(code)+' · '+esc(a.type)+(a.rtl?' · retail':''),sh,true)
   }
+  h+=(V.fndOpen?card('lgEntry','Find an entry',fndChips()+'<input type="text" id="fnd" autocomplete="off" placeholder="Amount, name, narration or date" value="'+esc(V.fndQ||'')+'"><div class="mute" style="margin:6px 2px">Pick a book, then type an amount (like 250.58), an account code, a word from the narration, or a date (like 15-Dec). Tap a result to open that day.</div><div id="fndRes">'+findHtml(V.fndQ||'')+'</div><button class="btn sec" style="margin-top:10px" data-act="findclose">Close</button>',true):'<button class="btn sec" style="margin:12px 0;background:var(--card);box-shadow:var(--sh);color:var(--acc);font-weight:700" data-act="findopen">Find an entry</button>');
+  h+=card('lgBal','Trial balance',balList(),true);
   h+=card('lgDT','USDT ledger (DT)',dtLedger(),false);
   h+=card('lgBatch','Stock batches (oldest first)',batchList(),false);
   return h
@@ -1125,7 +1132,7 @@ function balList(){
   var h='<div class="chips">'+chip('tbcur','AED','AED',c==='AED')+chip('tbcur','INR','INR',c==='INR')+'<span style="flex:1"></span></div>'
    +'<div class="chips">'+chip('tbsort','az','A to Z',tb.sort==='az')+chip('tbsort','big','Largest first',tb.sort==='big')+chip('tbsort','small','Smallest first',tb.sort==='small')+'</div>';
   if(!n)return h+'<div class="mute">All settled. No open balances in '+c+'.</div>';
-  function line(r,cls){return'<tr><td class="tl"><span data-act="openacct" data-v="'+esc(r[0])+'">'+esc(r[0])+'</span></td><td class="n '+cls+'">'+money2(r[1],c)+'</td></tr>'}
+  function line(r,cls){return'<tr class="tap" data-act="openacct" data-v="'+esc(r[0])+'"><td class="tl"><span>'+esc(r[0])+'</span></td><td class="n '+cls+'">'+money2(r[1],c)+'</td></tr>'}
   h+='<div class="scroll"><table class="tbal one">';
   if(outs.length)h+='<tr class="gh oo"><td>OUT <small>('+outs.length+')</small></td><td class="n">'+money2(to,c)+'</td></tr>'+outs.map(function(r){return line(r,'oo')}).join('');
   if(ins.length)h+='<tr class="gh ii"><td>IN <small>('+ins.length+')</small></td><td class="n">'+money2(ti,c)+'</td></tr>'+ins.map(function(r){return line(r,'ii')}).join('');
@@ -1259,7 +1266,7 @@ function daysList(){
   var ds=Object.keys(set).sort().reverse().slice(0,60);
   if(!ds.length)return'<div class="mute">No posted days yet.</div>';
   return'<div class="scroll"><table class="sheet"><tr><th>Date</th><th>Entries</th><th class="n">AED cash</th><th></th></tr>'+ds.map(function(dt){
-    var bl=S.blocks.filter(function(b){return b.date===dt}),nd=bl.filter(function(b){return b.type==='div'||b.type==='mul'}).length,na=bl.filter(function(b){return b.type==='aedcash'}).length,ni=bl.filter(function(b){return b.type==='inrcash'}).length,c=aedDay(dt).close,n='<span class="mute">'+na+' cash · '+nd+' deals'+(ni?' · '+ni+' INR':'')+'</span>';
+    var bl=S.blocks.filter(function(b){return b.date===dt}),nd=bl.filter(function(b){return b.type==='div'||b.type==='mul'}).length,na=bl.filter(function(b){return b.type==='aedcash'}).length,ni=bl.filter(function(b){return b.type==='inrcash'}).length,c=aedDay(dt).close,n=(isClosed(dt)?'<span class="ii">closed</span> · ':'')+'<span class="mute">'+na+' cash · '+nd+' deals'+(ni?' · '+ni+' INR':'')+'</span>';
     return'<tr><td class="dd"><b>'+esc(fd(dt))+'</b></td><td>'+n+'</td><td class="n">'+money2(c,'AED')+'</td><td class="act"><button data-act="dayview" data-v="'+dt+'">'+(V.dayView===dt?'Viewing':'View')+'</button></td></tr>'
   }).join('')+'</table></div>'
 }
@@ -1274,9 +1281,72 @@ function dayViewCard(dt){
    +'<div class="two" style="margin-top:10px"><button class="btn sec" data-act="dayclose">Close view</button><button class="btn" data-act="reopen" data-v="'+dt+'">Reopen this day</button></div>';
   return card('dyView','Day view · '+esc(fd(dt)),h,true)
 }
+/* ----- Close day (review, then close) ----- */
+function isClosed(d){return !!(S.closed&&S.closed[d])}
+function closedStop(d){
+  if(!isClosed(d))return false;
+  modal('<h3>'+esc(fd(d))+' is closed</h3><div class="flag warn">This day was reviewed and closed, so nothing can be added, changed or deleted on it. To change it, open the Day tab, tap View on this date, then Reopen to edit.</div>',null,null,'Close');
+  return true
+}
+function nextDay(d){var t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+1);return t.toISOString().slice(0,10)}
+function dayChanges(d){
+  var ch={};
+  S.post.forEach(function(p){if(p.date!==d)return;var k=p.acct+'|'+p.cur;ch[k]=(ch[k]||0)+(p.dir==='in'?p.amt:-p.amt)});
+  return Object.keys(ch).sort().map(function(k){var s=k.split('|');return{acct:s[0],cur:s[1],chg:r2(ch[k]),now:bal(S,s[0],s[1],d)}}).filter(function(x){return Math.abs(x.chg)>=0.005})
+}
+function dayChecks(d){
+  var a=aedDay(d),h='';
+  if(a.close<0)h+='<div class="flag bad">Closing cash is below zero (OUT '+money2(-a.close,'AED')+' more than the cash held). Check the cash book.</div>';
+  if((V.msg||'').trim()||V.blocks.length)h+='<div class="flag warn">The Deals box still has a message that is not posted. Post it or clear it before you close.</div>';
+  var w=S.where[d];
+  if(Math.abs(a.close)>=0.005){
+    if(!whereHas(w))h+='<div class="flag warn">Where the cash is kept is not saved for this day (AED tab, Where cash is).</div>';
+    else if(Math.abs(whereTotal(w)-a.close)>=0.005)h+='<div class="flag warn">Where cash is adds up to '+money2(whereTotal(w),'AED')+' but closing cash is '+money2(a.close,'AED')+'.</div>';
+  }
+  var seen={},dup=[],rows=[];
+  var gids={};S.blocks.forEach(function(b){if(b.type==='aedcash'&&b.date===d)gids[b.id]=1});
+  S.post.filter(function(p){return gids[p.grp]&&p.cur==='AED'&&p.date===d}).forEach(function(p){
+    var k=p.acct+'|'+p.dir+'|'+p.amt;if(seen[k])dup.push(p.acct+' '+(p.dir==='in'?'IN ':'OUT ')+money2(p.amt,'AED'));seen[k]=1;rows.push(p)});
+  if(dup.length)h+='<div class="flag warn">Same cash row more than once: '+esc(dup.join('; '))+'. Fine if it really happened twice.</div>';
+  var big=rows.slice().sort(function(x,y){return y.amt-x.amt}).slice(0,3);
+  if(big.length)h+='<div class="flag warn">Largest cash rows. Check for a wrong extra zero: '+big.map(function(p){return esc(p.acct)+' '+money2(p.amt,'AED')}).join(' · ')+'</div>';
+  return h
+}
+function closeCard(){
+  var d=V.date,a=aedDay(d),ni=inrDay(d),deals=S.blocks.filter(function(b){return(b.type==='div'||b.type==='mul')&&b.date===d}).length,cl=S.closed&&S.closed[d];
+  var h='<div class="two"><div class="box"><label>Date of this sheet</label><b>'+esc(fd(d))+'</b></div><div class="box"><label>Cash in hand at close</label><b>'+money2(a.close,'AED')+'</b></div></div>';
+  if(cl){
+    h+='<div class="flag okf" style="margin-top:8px">Closed on '+esc(new Date(cl.at).toLocaleString('en-GB',{timeZone:'Asia/Dubai'}))+' with cash '+money2(cl.close,'AED')+'.</div><div class="mute" style="margin-top:6px">Nothing can be added or changed on a closed day. Tap View on this date below, then Reopen to edit.</div>';
+    return h
+  }
+  h+='<div class="mute" style="margin-top:8px">'+a.rows.length+' AED rows · '+ni.rows.length+' INR rows · '+deals+' deal groups on this day.</div>';
+  if(!V.rev)return h+'<div style="margin-top:8px"><button class="btn" data-act="revopen">Review and close day</button></div><div class="mute" style="margin-top:6px">Share the cash book picture before you close. A closed day cannot be changed until you reopen it.</div>';
+  var ps=profitSummary(S,d,d),chg=dayChanges(d);
+  h+='<div class="rv"><b>Review before closing, '+esc(fd(d))+'</b>'
+   +'<div class="mute" style="margin-top:4px">AED cash: opening '+money2(a.open,'AED')+' · OUT '+money2(a.tout,'AED')+' · IN '+money2(a.tin,'AED')+' · closing <b>'+money2(a.close,'AED')+'</b></div>'
+   +'<div class="mute">INR cash book: OUT '+money2(ni.out,'INR')+' · IN '+money2(ni.inn,'INR')+'</div>'
+   +'<div class="mute">Deals profit today: '+signed(ps.deal,'AED')+' · DT profit '+signed(ps.dt,'AED')+' · net '+signed(ps.net,'AED')+'</div>'
+   +dayChecks(d);
+  h+='<table class="sheet" style="margin-top:6px"><tr><th>Account</th><th class="n">Change today</th><th class="n">Balance</th></tr>'
+   +(chg.length?chg.map(function(x){return'<tr><td><b>'+esc(x.acct)+'</b> <span class="mute">'+x.cur+'</span></td><td class="n">'+signed(x.chg,x.cur)+'</td><td class="n">'+signed(x.now,x.cur)+'</td></tr>'}).join(''):'<tr><td colspan="3" class="mute">No account moved today.</td></tr>')+'</table>'
+   +'<div class="mute" style="margin:4px 0">Red OUT = they owe us. Green IN = we owe them. Balance is as at the end of this day.</div>'
+   +'<label class="chk"><input type="checkbox" id="revOk"'+(V.revOk?' checked':'')+'> I checked this and it is correct</label>'
+   +'<div class="two"><button class="btn" id="closeNow" data-act="closenow"'+(V.revOk?'':' disabled')+'>Close day</button><button class="btn sec" data-act="revcancel">Cancel</button></div></div>';
+  return h
+}
+function closeDay(){
+  var d=V.date;if(isClosed(d)||!V.revOk)return;
+  var a=aedDay(d);
+  if(a.close<0){toast('Closing cash is below zero. Fix the cash book first.');return}
+  if((V.msg||'').trim()||V.blocks.length){toast('Post or clear the message in the Deals box first');return}
+  S.closed=S.closed||{};S.closed[d]={at:Date.now(),close:a.close};S.chg=(S.chg||0)+1;
+  var td=todayDubai(),nx=nextDay(d);V.date=nx>td?nx:td;V.pinned=V.date!==td;V.rev=false;V.revOk=false;V.dayView='';
+  save();toast('Closed '+fd(d)+'. Now on '+fd(V.date));render()
+}
 function renderDay(){
   var d=V.date,ym=monthOf(d),pt=profitTotals(S,ym+'-01',ym+'-31'),pd=profitTotals(S,d,d);
   var h='';
+  h+=card('dyClose',isClosed(d)?'Day closed':'Close day',closeCard(),true);
   h+=card('dyDays','Posted days',daysList()+'<div class="mute" style="margin-top:10px">Need to enter a day that has nothing posted yet?</div><div class="two" style="margin-top:6px"><button class="btn sec sm" data-act="chdate">Pick another date</button>'+(V.pinned||V.date!==todayDubai()?'<button class="btn sec sm" data-act="gotoday">Back to today</button>':'<span></span>')+'</div>',true);
   if(V.dayView)h+=dayViewCard(V.dayView);
   var sd=profitSummary(S,d,d),sm=profitSummary(S,ym+'-01',ym+'-31');
@@ -1459,6 +1529,7 @@ document.addEventListener('input',function(e){var t=e.target;if(t.id==='fnd'){V.
 document.addEventListener('change',function(e){
   var t=e.target;
   if(t.id==='restoreFile'&&t.files&&t.files[0]){restoreFile(t.files[0]);t.value='';return}
+  if(t.id==='revOk'){V.revOk=t.checked;var cn=$('closeNow');if(cn)cn.disabled=!t.checked;return}
   if(t.id==='msg'){V.msg=t.value;return}
   if(t.getAttribute&&t.getAttribute('data-act2')==='stfrom'){V.stmt.from=t.value;render(true);return}
   if(t.getAttribute&&t.getAttribute('data-act2')==='stto'){V.stmt.to=t.value;render(true);return}
@@ -1485,8 +1556,11 @@ document.addEventListener('click',function(e){
   if(a==='chdate'){modal('<h3>Change the working date?</h3><div class="flag warn">Every new entry gets this date. Use it only to enter a missed day. You can go back to today in one tap.</div><label class="l">Date</label><input type="date" id="newDate" value="'+V.date+'">','Use this date',function(){var v=$('newDate').value;if(!validDate(v)){toast('Pick a valid date');return false}V.date=v;V.pinned=v!==todayDubai();toast('Working date '+fd(v));render(true)});return}
   if(a==='findday'){V.dayView=v;V.dayFrom=t.getAttribute('data-from')||'';V.fold.dyView=true;setTab('day');var dvc2=document.querySelector('[data-fold=dyView]');if(dvc2&&dvc2.scrollIntoView)dvc2.scrollIntoView();return}
   if(a==='dayview'){V.dayFrom='';V.dayView=v;render(true);var dvc=document.querySelector('[data-fold=dyView]');if(dvc&&dvc.scrollIntoView)dvc.scrollIntoView();return}
+  if(a==='revopen'){V.rev=true;V.revOk=false;render(true);var rc=document.querySelector('[data-fold=dyClose]');if(rc&&rc.scrollIntoView)rc.scrollIntoView();return}
+  if(a==='revcancel'){V.rev=false;V.revOk=false;render(true);return}
+  if(a==='closenow'){closeDay();return}
   if(a==='dayclose'){V.dayView='';V.dayFrom='';render(true);return}
-  if(a==='reopen'){V.dayFrom='';V.date=v;V.pinned=v!==todayDubai();V.dayView='';V.fold.aedSheet=true;setTab('aed');toast('Day reopened: '+fd(v));return}
+  if(a==='reopen'){if(S.closed&&S.closed[v]){delete S.closed[v];S.chg=(S.chg||0)+1;save()}V.dayFrom='';V.date=v;V.pinned=v!==todayDubai();V.dayView='';V.fold.aedSheet=true;setTab('aed');toast('Day reopened: '+fd(v));return}
   if(a==='delacct'){delAcct(v);return}
   if(a==='sheetimg'){sheetPicture();return}
   if(a==='aedsave'){aedSave();return}
@@ -1499,7 +1573,7 @@ document.addEventListener('click',function(e){
   if(a==='post'){postBlock(+bi);return}
   if(a==='delgrp'){delGrp(v);return}
   if(a==='editgrp'){editGrp(v);return}
-  if(a==='openacct'){V.stmt.acct=v;var ac=S.accounts[v];V.stmt.cur=ac.cur[0];setTab('ledger');return}
+  if(a==='openacct'){V.stmt.acct=v;var ac=S.accounts[v];V.stmt.cur=ac.cur[0];V.fold.lgStmt=true;setTab('ledger');var sc=document.querySelector('[data-fold=lgStmt]');if(sc&&sc.scrollIntoView)sc.scrollIntoView();return}
   if(a==='dtfold'){V.fold.lgDT=true;render(true);var dc=document.querySelector('[data-fold=lgDT]');if(dc&&dc.scrollIntoView)dc.scrollIntoView();return}
   if(a==='findopen'){V.fndOpen=true;render(true);setTimeout(function(){var e=$('fnd');if(e)e.focus()},50);return}
   if(a==='findclose'){V.fndOpen=false;V.fndQ='';V.fndSrc='all';V.fndN=15;render(true);return}
