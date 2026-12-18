@@ -189,6 +189,7 @@ function newState(){
   var S={v:1,seq:1,accounts:{},post:[],moves:[],profits:[],rates:[],blocks:[],dayRate:{},open:{AED:0,DT:0},where:{},closed:{},places:['Office','Safe','Bank'],chg:0,bak:0};
   S.accounts.AMAN={code:'AMAN',type:'partner',cur:['AED'],aliases:['BABU'],rtl:false,open:{}};
   S.accounts.AZ={code:'AZ',type:'partner',cur:['INR'],aliases:['AMAN INR','AZ INR'],rtl:false,open:{}};
+  S.accounts.RTL={code:'RTL',type:'customer',cur:['AED','INR'],aliases:[],rtl:true,open:{}};
   return S
 }
 function findAcct(S,name){
@@ -256,16 +257,17 @@ function parseLine(raw){
   }}
   var rest=s,name='';
   m=s.match(/^az\s*\(\s*([^)]*?)\s*\)\s*(.*)$/i);
-  if(m){L.via='AZ';name=m[1];rest=m[2]}
+  if(m){L.via='AZ';L.refName=m[1].replace(/\s*([-.])\s*/g,'$1');name='AZ';rest=m[2]}
   else{
     m=s.match(/^az\s*\.\s*(.*)$/i);
     if(m){L.via='AZ';rest=m[1]}
     else{
       m=s.match(/^rtl\s*\(\s*([^)]*?)\s*\)\s*(.*)$/i);
-      if(m){L.rtl=true;name=m[1];rest=m[2]}
+      if(m){L.rtl=true;L.refName=m[1].replace(/\s*([-.])\s*/g,'$1');name='RTL';rest=m[2]}
       else{m=s.match(/^rtl\s*\.\s*(.*)$/i);if(m){L.rtl=true;rest=m[1]}}
     }
   }
+  if(L.refName&&/^rtl\b/i.test(L.refName))L.rtl=true;
   name=name.replace(/\s*([-.])\s*/g,'$1');
   rest=rest.replace(/\(\s*([\d,]+(?:\.\d+)?)\s*(?:aed\s*)?(?:sale|sell|sold|purchase|buy|bought)?\s*@\s*([\d,]+(?:\.\d+)?)\s*\)/i,function(_,a,r){L.ref={amt:numTok(a).v,rate:numTok(r).v};return' '});
   rest=rest.replace(/\b(?:aed|usdt|dt)\s+(sale|sell|sold|purchase|buy|bought)\b/ig,function(_,w){L.sideWord=/^(sale|sell|sold)$/i.test(w)?'S':'B';return' '}).replace(/[-–]{2,}/g,'-');
@@ -340,6 +342,7 @@ function planBlock(S,b){
     if(!code){var nc=normCode(acct);if(nc)P.missing[nc]=1;err('Unknown account '+(nc||'(no name)')+'. Create it first.',L);return}
     var a=S.accounts[code];
     if(a.cur.indexOf(cur)<0){err(code+' has no '+cur,L);return}
+    if(L&&L.refName&&String(narr).toLowerCase().indexOf(L.refName.toLowerCase())<0)narr=narr+' · '+L.refName;
     P.posts.push({acct:code,cur:cur,dir:dir,amt:r2(amt),narr:narr,date:date,row:L?L.row:-1})
   }
   function nar(vol,op,rate){return money(vol,'AED')+' '+(op==='div'?'÷':'×')+' '+rate}
@@ -433,7 +436,7 @@ function planBlock(S,b){
       var narr=money(L.vol,L.cur)+' '+L.cur+' × '+L.rate;
       if(L.kind!=='aman'&&!isAman&&!rr)nonAman++;
       if(!isAman&&!rr){tot[L.cur][L.side]+=L.vol}
-      if(!rr)P.moves.push({date:date,cur:L.cur,dir:L.side==='B'?'in':'out',qty:L.vol,rate:L.rate,layer:L.side==='B',consume:L.side==='S',pos:true,name:L.name,viaAed:L.cur==='DT'&&L.settle==='AED',xr:L.ref&&L.ref.rate>0?L.ref.rate:null,narr:(L.side==='B'?'Bought ':'Sold ')+narr+(L.name?' ('+L.name+')':'')});
+      if(!rr)P.moves.push({date:date,cur:L.cur,dir:L.side==='B'?'in':'out',qty:L.vol,rate:L.rate,layer:L.side==='B',consume:L.side==='S',pos:true,name:L.name,viaAed:L.cur==='DT'&&L.settle==='AED',xr:L.ref&&L.ref.rate>0?L.ref.rate:null,narr:(L.side==='B'?'Bought ':'Sold ')+narr+((L.refName||L.name)?' ('+(L.refName||L.name)+')':'')});
       if(L.cur==='AED')P.rates.push({date:date,aed:L.vol,rate:L.rate});
       if(isAman){
         if(L.cur!=='AED'){err('Aman lines are AED only.',L);return}
@@ -464,6 +467,7 @@ function planBlock(S,b){
         if(L.rate>0&&L.rate<10)P.info.push('Row '+(L.row+1)+': the rate '+L.rate+' is small, so this DT deal is settled in AED. '+L.name+' AED ledger gets '+(L.side==='B'?'IN':'OUT')+' '+money(amt,'AED')+'.');
         post(L.name,'AED',L.side==='B'?'in':'out',amt,narr,L)
       } else {
+        if(!L.inr&&L.via==='AZ')L.inr='az';
         if(!L.inr){P.need.push(L.row)}else inrLeg(L,L.side==='B'?'in':'out',amt,narr)
       }
     });
@@ -498,8 +502,8 @@ function planBlock(S,b){
   function infoCheck(L){}
   function inrLeg(L,dir,amt,narr){
     if(L.inr==='pending')post(L.name,'INR',dir,amt,narr,L);
-    else if(L.inr==='az')post('AZ','INR',dir,amt,narr+(L.name?' ('+L.name+')':''),L);
-    else if(L.inr==='other'){if(!L.other)err('Choose the other account.',L);else post(L.other,'INR',dir,amt,narr+(L.name?' ('+L.name+')':''),L)}
+    else if(L.inr==='az')post('AZ','INR',dir,amt,narr+((L.refName||L.name)?' ('+(L.refName||L.name)+')':''),L);
+    else if(L.inr==='other'){if(!L.other)err('Choose the other account.',L);else post(L.other,'INR',dir,amt,narr+((L.refName||L.name)?' ('+(L.refName||L.name)+')':''),L)}
   }
   return fin();
   function fin(){
@@ -679,7 +683,7 @@ function importJSON(t){
   var x;try{x=JSON.parse(t)}catch(e){return{err:'This file is not a Crown backup (cannot read it).'}}
   if(!x||x.v!==1||!x.accounts||!Array.isArray(x.post)||!Array.isArray(x.moves))return{err:'This file is not a Crown backup.'}
   ['blocks','profits','rates'].forEach(function(k){if(!Array.isArray(x[k]))x[k]=[]});
-  x.dayRate=x.dayRate||{};x.open=x.open||{AED:0,DT:0};x.seq=x.seq||1;x.where=x.where||{};x.closed=x.closed||{};if(!Array.isArray(x.places)||!x.places.length)x.places=['Office','Safe','Bank'];
+  x.dayRate=x.dayRate||{};x.open=x.open||{AED:0,DT:0};x.seq=x.seq||1;x.where=x.where||{};x.closed=x.closed||{};if(x.accounts&&!x.accounts.RTL)x.accounts.RTL={code:'RTL',type:'customer',cur:['AED','INR'],aliases:[],rtl:true,open:{}};if(!Array.isArray(x.places)||!x.places.length)x.places=['Office','Safe','Bank'];
   return{ok:x}
 }
 
@@ -687,7 +691,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-19.1';
+var APP_VERSION='2026-12-19.3';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -930,7 +934,7 @@ function dealRows(list,ro){
       var calc=L.rate?(L.op==='mul'?{amt:r2(L.vol*L.rate),cur:'INR'}:{amt:r2(L.vol/L.rate),cur:'AED'}):null;
       var pv=(L.letter||(pp?(pp.dir==='out'?'p':'v'):'')).toUpperCase();
       var r=pp?res(pp):calc?'<span class="mute">'+money2(calc.amt,calc.cur)+'</span> <small>'+calc.cur+'</small>':'<span class="mute">—</span>';
-      return'<div class="dl"><b class="ell">'+esc((L.via==='AZ'?'AZ · ':'')+L.name)+'</b><span class="n">'+money(L.vol,'AED')+'</span><span class="fn">'+(L.op==='mul'?'×':'÷')+'</span><span class="n">'+(L.rate!=null?r4(L.rate):'')+'</span><span class="pv">'+pv+'</span><span class="n">'+r+'</span></div>'
+      return'<div class="dl"><b class="ell">'+esc(L.refName?L.name+' · '+L.refName:(L.via==='AZ'?'AZ · ':'')+L.name)+'</b><span class="n">'+money(L.vol,'AED')+'</span><span class="fn">'+(L.op==='mul'?'×':'÷')+'</span><span class="n">'+(L.rate!=null?r4(L.rate):'')+'</span><span class="pv">'+pv+'</span><span class="n">'+r+'</span></div>'
     });
     var extra=ps.filter(function(p){return!used[p.id]}).map(function(p){return'<div class="dl wide"><span class="mute">Also posted</span> '+esc(p.acct)+' '+res(p)+'</div>'}).join('');
     return'<div class="drow ok"><div class="dtop"><b>'+esc(fd(b.date))+(b.n?' · group '+esc(b.n):'')+' · '+(b.type==='mul'?'✖':'➗')+'</b><span class="ell"></span>'+(ro?'':'<button data-act="editgrp" data-v="'+esc(b.id)+'">Edit</button>'+delBtn(b.id))+'</div>'
@@ -980,7 +984,7 @@ function rowHtml(bi,b,P,L){
   if(k==='azblank'){h+='<div class="dgrid g2">'+fieldIn(bi,L,'name','Code',L.name)+sideSel+'</div><div class="mute" style="margin-top:6px">AZ line with no volume: the app fills it with the total of the sale lines.</div>'}
   else{
     var mulLine=b.type==='mul'&&k==='line';
-    h+='<div class="dgrid '+(mulLine?'g5':'g4')+'">'+fieldIn(bi,L,'name','Code',L.name)+fieldIn(bi,L,'vol',b.type==='div'?'Vol (INR)':'Volume',L.vol,'number')+fieldIn(bi,L,'rate','Rate',L.rate,'number')+sideSel;
+    h+=(L.refName?'<div class="mute" style="margin-bottom:4px">Posts to <b>'+esc(L.name)+'</b>. The name <b>'+esc(L.refName)+'</b> is shown in the narration.</div>':'')+'<div class="dgrid '+(mulLine?'g5':'g4')+'">'+fieldIn(bi,L,'name','Code',L.name)+fieldIn(bi,L,'vol',b.type==='div'?'Vol (INR)':'Volume',L.vol,'number')+fieldIn(bi,L,'rate','Rate',L.rate,'number')+sideSel;
     if(mulLine)h+=selIn(bi,L,'cur','Cur',L.cur||'',[['','?'],['AED','AED'],['DT','DT']]);
     h+='</div>'
   }
@@ -1456,7 +1460,7 @@ function renderSettings(){
    +'<div style="height:8px"></div><button class="btn" data-act="addacct">Add account</button></details>'
    +'<div style="height:6px"></div><table class="sheet">'+Object.keys(S.accounts).sort().map(function(k){var a=S.accounts[k];return'<tr><td><b>'+esc(k)+'</b>'+(a.aliases&&a.aliases.length?'<div class="mute">also '+esc(a.aliases.join(', '))+'</div>':'')+'</td><td class="mute">'+esc(a.type)+(a.rtl?' · RTL':'')+'<br>'+a.cur.join(' + ')+'</td><td class="act"><button data-act="editacct" data-v="'+esc(k)+'">Edit</button></td></tr>'}).join('')+'</table>',false);
   h+=card('stPlaces','Where cash is: place names','<div class="mute">The boxes shown in "Where cash is" on the AED cash tab. Separate names with commas.</div><input type="text" id="plNames" value="'+esc(S.places.join(', '))+'"><div style="height:8px"></div><button class="btn sec" data-act="saveplaces">Save names</button>',false);
-  h+=card('stBak','Backup','<div class="mute">Last backup: '+(S.bak?esc(new Date(S.bak).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})):'never')+'</div><div class="mute" style="margin-top:4px">The file is locked with a password you choose. To share data with Crown\'s bookkeeper: save a locked backup, send the file, and give the password by voice. Restoring REPLACES everything on that phone.</div><div style="height:8px"></div><button class="btn" data-act="backup">Save backup file</button><div style="height:8px"></div><label class="btn sec" style="display:block;text-align:center">Restore from a backup file<input type="file" id="restoreFile" accept=".json,application/json" style="display:none"></label>',true);
+  h+=card('stBak','Backup','<div class="mute">Last backup: '+(S.bak?esc(new Date(S.bak).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})):'never')+'</div><div class="mute" style="margin-top:4px">The backup is one small text file. To share data with Crown\'s bookkeeper: tap Save backup file, send it on WhatsApp as a <b>document</b>, and the other phone taps Restore. Restoring REPLACES everything on that phone. Keep the file private: it holds every balance.</div><div style="height:8px"></div><button class="btn" data-act="backup">Save backup file</button><div style="height:8px"></div><label class="btn sec" style="display:block;text-align:center">Restore from a backup file<input type="file" id="restoreFile" style="display:none"></label>',true);
   h+='<div class="mute" style="text-align:center;margin:14px">Crown Cash Entry beta · version '+APP_VERSION+'</div>';
   return h
 }
@@ -1520,36 +1524,42 @@ function lockText(text,pw){
 function unlockText(o,pw){
   return cryptoKey(pw,unb64(o.salt),o.iter).then(function(k){return crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(o.iv)},k,unb64(o.data))}).then(function(b){return new TextDecoder().decode(b)})
 }
+/* ----- backup file: plain text, letters and digits only, so WhatsApp and phones cannot break it ----- */
+function crc32(bytes){var c,crc=-1;for(var i=0;i<bytes.length;i++){c=(crc^bytes[i])&255;for(var k=0;k<8;k++)c=c&1?(c>>>1)^0xEDB88320:c>>>1;crc=(crc>>>8)^c}return((crc^-1)>>>0).toString(16)}
+function wrapBackup(json){
+  var bytes=new TextEncoder().encode(json),b=b64(bytes),lines=[];
+  for(var i=0;i<b.length;i+=64)lines.push(b.slice(i,i+64));
+  return'CROWN-BACKUP-1\r\nsaved: '+new Date().toISOString()+'\r\naccounts: '+Object.keys(S.accounts).length+'  postings: '+S.post.length+'\r\ncheck: '+crc32(bytes)+'  size: '+bytes.length+'\r\n--- keep this whole file. Do not edit. ---\r\n'+lines.join('\r\n')+'\r\n--- end ---\r\n'
+}
+function unwrapBackup(text){
+  var t=String(text||'').replace(/^\uFEFF/,'').trim();
+  if(t.charAt(0)==='{')return{json:t};
+  if(!/CROWN-BACKUP-1/.test(t))return{err:'This file is not a Crown backup. Ask for it to be sent again as a document (not as a photo or a link).'};
+  var ck=t.match(/check:\s*([0-9a-f]+)\s+size:\s*(\d+)/i),body=t.split(/^[ \t]*-{2,}[ \t]*keep[^\n]*$/im)[1];
+  if(!ck||body==null)return{err:'This backup is damaged (its header is missing). Ask for it to be sent again as a document.'};
+  body=body.split(/^[ \t]*-{2,}[ \t]*end/im)[0].replace(/[^A-Za-z0-9+\/=]/g,'');
+  var bytes;try{bytes=unb64(body)}catch(e){return{err:'This backup is damaged (it was changed while sharing). Ask for it to be sent again as a document.'}}
+  if(bytes.length!==+ck[2]||crc32(bytes)!==ck[1].toLowerCase())return{err:'This backup was cut or changed while sharing (size or check number does not match). Ask for it to be sent again as a document.'};
+  return{json:new TextDecoder().decode(bytes)}
+}
 function deliverBackup(text,name){
-  var f=new File([text],name,{type:'application/json'});
+  var f=new File([text],name,{type:'text/plain'});
   function done(){S.bak=Date.now();try{localStorage.setItem(KEY,exportJSON(S))}catch(e){}renderNudge();toast('Backup saved');if(V.tab==='settings')render(true)}
   function dl(){var a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);document.body.removeChild(a)},1500);done()}
   if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:name}).then(done).catch(function(e){if(e&&e.name!=='AbortError')dl()})}
   else dl()
 }
-function doBackup(){
-  if(!(window.crypto&&crypto.subtle)){backupPlainAsk();return}
-  modal('<h3>Save a locked backup</h3><div class="mute">Only a person who knows this password can open the file. If you forget the password, nobody can open it, not even me. Tell the password to Crown\'s bookkeeper by voice, not in the same chat as the file.</div>'
-   +'<label class="l">Password (at least 6 characters)</label><input type="password" id="bkPw" autocomplete="new-password">'
-   +'<label class="l">Type it again</label><input type="password" id="bkPw2" autocomplete="new-password">'
-   +'<div style="margin-top:10px"><a href="#" data-act="backupplain" style="font-size:13px;color:var(--mute)">Save without a password (not private)</a></div>','Save locked backup',function(){
-    var p1=$('bkPw').value,p2=$('bkPw2').value;
-    if(p1.length<6){toast('Use at least 6 characters');return false}
-    if(p1!==p2){toast('The two passwords are not the same');return false}
-    var name='crown-backup-'+todayDubai()+'-locked.json';
-    lockText(exportJSON(S),p1).then(function(t){deliverBackup(t,name)}).catch(function(){toast('Could not lock the backup')})
-  })
-}
-function backupPlainAsk(){
-  modal('<h3>Save without a password?</h3><div class="flag bad">Anyone who gets this file can read every account and balance.</div>','Save anyway',function(){deliverBackup(exportJSON(S),'crown-backup-'+todayDubai()+'.json')})
-}
+function doBackup(){deliverBackup(wrapBackup(exportJSON(S)),'crown-backup-'+todayDubai()+'.txt')}
 function restoreFile(file){
   var rd=new FileReader();
   rd.onload=function(){
-    var txt=String(rd.result),o=null;try{o=JSON.parse(txt)}catch(e){}
+    var u=unwrapBackup(String(rd.result||''));
+    if(u.err){modal('<h3>Cannot restore</h3><div class="flag bad">'+esc(u.err)+'</div>',null,null,'Close');return}
+    var o=null;try{o=JSON.parse(u.json)}catch(e){}
     if(o&&o.crownLocked){askRestorePw(o);return}
-    restoreText(txt)
+    restoreText(u.json)
   };
+  rd.onerror=function(){modal('<h3>Cannot restore</h3><div class="flag bad">The phone could not read this file. Save it to the phone first, then choose it again.</div>',null,null,'Close')};
   rd.readAsText(file)
 }
 function askRestorePw(o,again){
@@ -1630,7 +1640,6 @@ document.addEventListener('click',function(e){
   if(a==='stper'){V.stmt.per=v;render(true);return}
   if(a==='stimg'){var code=findAcct(S,V.stmt.acct),rg=perRange(),st=statement(S,code,V.stmt.cur,rg[0],rg[1]);shareCanvases(stCanvases(code,V.stmt.cur,st,V.stmt.per==='all'?'All entries':perLabel(rg)),code+'-'+V.stmt.cur+'-'+todayDubai(),code+' '+V.stmt.cur+' statement');return}
   if(a==='addacct'){addAcct();return}
-  if(a==='backupplain'){backupPlainAsk();return}
   if(a==='editacct'){editAcct(v);return}
   if(a==='saveopen'){saveOpening();return}
   if(a==='backup'){doBackup();return}
