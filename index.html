@@ -678,7 +678,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-18.4';
+var APP_VERSION='2026-12-18.5';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1161,11 +1161,23 @@ function balList(){
   return h
 }
 function dtLedger(){
-  var ev=S.moves.filter(function(m){return m.cur==='DT'&&m.pos}).sort(byDateId),b=(S.open&&S.open.DT)||0;
-  var h='<div class="scroll"><table class="sheet"><tr><th>Date</th><th>Entry</th><th class="n">+/−</th><th class="n">Stock</th></tr><tr class="sum"><td colspan="3" class="mute">Opening</td><td class="n">'+money2(b,'DT')+'</td></tr>';
-  ev.forEach(function(m){b=r2(b+(m.dir==='in'?m.qty:-m.qty));h+='<tr><td>'+esc(fd(m.date))+'</td><td>'+esc(m.narr)+'</td><td class="n '+(m.dir==='in'?'ii':'oo')+'">'+(m.dir==='in'?'+':'−')+money2(m.qty,'DT')+'</td><td class="n">'+money2(b,'DT')+'</td></tr>'});
-  return h+'</table></div>'
+  /* Wallet view: one row per group, only the net that stays in or leaves the wallet.
+     Stock kept in the wallet = OUT (the wallet owes us). Stock pulled out = IN. Balance = IN - OUT. */
+  var ev=S.moves.filter(function(m){return m.cur==='DT'&&m.pos}).sort(byDateId),gs=[],ix={};
+  ev.forEach(function(m){var k=m.grp?('g'+m.grp):('m'+m.id);if(ix[k]==null){ix[k]=gs.length;gs.push({k:k,date:m.date,grp:m.grp,net:0,tag:''})}
+    var g=gs[ix[k]];g.net=r2(g.net+(m.dir==='in'?m.qty:-m.qty));var t=(m.narr||'').match(/ · deal of .*$/);if(t)g.tag=t[0]});
+  var b=-((S.open&&S.open.DT)||0);
+  var h='<div class="scroll"><table class="sheet"><tr><th>Date</th><th>Entry</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr><tr class="sum"><td colspan="4" class="mute">Opening</td><td class="n">'+dtBal(b)+'</td></tr>';
+  var shown=0;
+  gs.forEach(function(g){
+    if(Math.abs(g.net)<0.005)return;shown++;
+    var blk=g.grp?S.blocks.filter(function(x){return x.id===g.grp})[0]:null,lab=(g.net>0?'Kept in wallet':'Taken from wallet')+(blk&&blk.n?' · group ('+esc(String(blk.n))+')':' · entry')+esc(g.tag);
+    b=r2(b-g.net);
+    h+='<tr><td>'+esc(fd(g.date))+'</td><td>'+lab+'</td><td class="n oo">'+(g.net>0?money2(g.net,'DT'):'')+'</td><td class="n ii">'+(g.net<0?money2(-g.net,'DT'):'')+'</td><td class="n">'+dtBal(b)+'</td></tr>'});
+  if(!shown)h+='<tr><td colspan="5" class="mute">No DT has been kept in or taken out of the wallet yet. A deal that buys and sells the same DT does not move the wallet.</td></tr>';
+  return h+'</table></div><div class="mute" style="margin-top:6px">OUT = DT kept in the wallet (stock held). IN = DT taken out of the wallet. The DT stock box above shows the stock itself: '+money2(stockPos(S,'DT'),'DT')+'.</div>'
 }
+function dtBal(n){n=r2(n);if(Math.abs(n)<0.005)return'<span class="mute">NIL</span>';return n<0?'<span class="oo">OUT '+money2(-n,'DT')+'</span>':'<span class="ii">IN '+money2(n,'DT')+'</span>'}
 function batchList(){
   var f=fifo(S),h='';
   ['AED','DT'].forEach(function(c){
