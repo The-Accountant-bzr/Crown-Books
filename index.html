@@ -320,6 +320,8 @@ function parseMessage(text,todayStr){
     if(/^[*_~\s]*correction[*_~\s:.\-]*$/i.test(t)){start(cur?cur.date:todayStr,'C');cur.corr=true;return}
     var h=t.match(HDR);
     if(h){var y=+h[3];if(y<100)y+=2000;start(y+'-'+z2(+h[2])+'-'+z2(+h[1]),h[4]);return}
+    var tm=t.match(/^[*_~\s]*changes?\b\s*(?:\(\s*([^)]*?)\s*\))?[*_~\s:.\-]*$/i);
+    if(tm&&cur&&cur.lines.length){var pn=cur.n;start(cur.date,pn?String(pn).replace(/[a-z]$/,'')+'b':null);cur.title='Changes'+(tm[1]?' ('+tm[1]+')':'');return}
     if(!cur)start(todayStr,null);
     if(blank){seg++;blank=false}
     var L=parseLine(t);L.seg=seg;L.row=cur.lines.length;cur.lines.push(L)
@@ -501,6 +503,7 @@ function planBlock(S,b){
   }
   return fin();
   function fin(){
+    if(b.title){P.posts.forEach(function(p){p.narr=(p.narr||'')+' · '+b.title});P.info.push('This is a separate group under the same header: '+b.title+'.')}
     if(b.origDate){var tag=' · deal of '+fd(b.origDate);P.posts.forEach(function(p){p.narr=(p.narr||'')+tag});P.moves.forEach(function(m){m.narr=(m.narr||'')+tag});if(P.info.indexOf('dated')<0)P.info.unshift('This message is dated '+fd(b.origDate)+'. It posts on '+fd(b.date)+' (the working day) and the narration keeps the message date.')}
     P.ok=P.errors.length===0&&P.need.length===0&&b.lines.length>0;
     return P
@@ -684,7 +687,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-18.7';
+var APP_VERSION='2026-12-19.1';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
