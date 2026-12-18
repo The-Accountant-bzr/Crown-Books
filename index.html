@@ -261,6 +261,7 @@ function parseLine(raw){
     }
   }
   name=name.replace(/\s*([-.])\s*/g,'$1');
+  rest=rest.replace(/\(\s*([\d,]+(?:\.\d+)?)\s*(?:aed\s*)?(?:sale|sell|sold|purchase|buy|bought)?\s*@\s*([\d,]+(?:\.\d+)?)\s*\)/i,function(_,a,r){L.ref={amt:numTok(a).v,rate:numTok(r).v};return' '});
   rest=rest.replace(/\b(?:aed|usdt|dt)\s+(sale|sell|sold|purchase|buy|bought)\b/ig,function(_,w){L.sideWord=/^(sale|sell|sold)$/i.test(w)?'S':'B';return' '}).replace(/[-–]{2,}/g,'-');
   if(L.via&&/^[-–:.\s]*$/.test(rest)){L.kind='azblank';L.name=normCode(name);L.side='B';return L}
   m=L.via?rest.match(/^[-–:.\s]*([\d,]+(?:\.\d+)?)\s*(?:[-–:.\s]*([vp]))?[-–:.\s]*$/i):null;
@@ -299,6 +300,8 @@ function finishBlock(b){
       }
     }
   });
+  (function(){var ls=b.lines.filter(function(L){return L.kind==='line'&&L.op!=='div'}),lo=b.lines.filter(function(L){return L.kind==='leftover'&&L.letter});
+    if(ls.length===1&&!ls[0].side&&lo.length===1){ls[0].side=lo[0].letter==='p'?'S':'B';ls[0].sideFromLeftover=true}})();
   b.hash=hashStr(b.date+'|'+b.lines.map(function(L){return L.raw.replace(/\s+/g,' ').toLowerCase()}).join('|'));
   return b
 }
@@ -441,6 +444,13 @@ function planBlock(S,b){
         P.tally.push({cur:'INR',lines:[['Line (volume × rate)',amt],['AZ line',r2(il2.vol)]],diff:r2(amt-il2.vol),ok:Math.abs(amt-il2.vol)<=1,note:'Rounding up to ₹1 is accepted'});
         P.info.push('Crown '+(sold?'sold':'bought')+' AED. '+L.name+' AED ledger '+(sold?'IN':'OUT')+' '+money(L.vol,'AED')+' (clears the cash book entry). AZ INR '+(sold?'OUT':'IN')+' '+money(il2.vol,'INR')+'. The cash book moves the AED cash, so the stock is not moved again.')
       } else if(L.settle==='AED'&&L.cur==='DT'){
+        if(L.sideFromLeftover)P.info.push('Row '+(L.row+1)+' has no P or V. Read as a '+(L.side==='S'?'sale (P)':'purchase (V)')+' from the '+String(left[0]&&left[0].letter||'').toUpperCase()+' on the '+L.cur+' line below.');
+        if(L.ref&&L.ref.amt>0&&L.ref.rate>0){
+          var calc=r2(amt),eff=L.rate*L.ref.rate;
+          P.info.push('Reference only: the boss gives AED '+money(L.ref.amt,'AED')+' sold at '+L.ref.rate+' (about ₹'+money(L.ref.amt*L.ref.rate,'INR')+'), which is '+(Math.round(eff*100)/100)+' INR per DT. It is not used in the books.');
+          if(Math.abs(L.ref.amt-calc)>0.05)P.warns.push({row:L.row,m:'The bracket AED '+money(L.ref.amt,'AED')+' differs from volume × rate = '+money(calc,'AED')+'. The books use '+money(calc,'AED')+'.'});
+          left.forEach(function(L3){if(L3.cur==='DT'&&L3.cost&&Math.abs(L3.cost-eff)>0.05)P.warns.push({row:L3.row,m:'The bracket rate '+L3.cost+' on this line differs from '+L.rate+' × '+L.ref.rate+' = '+(Math.round(eff*100)/100)+'. Check it.'})})
+        }
         if(L.rate>0&&L.rate<10)P.info.push('Row '+(L.row+1)+': the rate '+L.rate+' is small, so this DT deal is settled in AED. '+L.name+' AED ledger gets '+(L.side==='B'?'IN':'OUT')+' '+money(amt,'AED')+'.');
         post(L.name,'AED',L.side==='B'?'in':'out',amt,narr,L)
       } else {
@@ -470,7 +480,7 @@ function planBlock(S,b){
         if(Math.abs(Math.abs(diff)-t.L)>TOL)err(c+' volumes do not match: bought '+money(t.B,c)+', sold '+money(t.S,c)+', leftover line '+money(t.L,c)+'. Difference '+money(diff,c)+'.')
         else if(t.L>0){
           P.info.push(diff>=0?c+' leftover '+money(t.L,c)+' stays in Crown stock.':c+' '+money(t.L,c)+' is taken from Crown stock (sold more than bought).');
-          left.forEach(function(L2){if(L2.cur===c&&L2.cost){var bv=0,bs=0;b.lines.forEach(function(X){if(X.kind==='line'&&X.cur===c&&X.side==='B'&&X.rate){bv+=X.vol;bs+=X.vol*X.rate}});if(bv&&Math.abs(bs/bv-L2.cost)>0.005)P.info.push('The bracket rate '+L2.cost+' on the '+c+' leftover line is not the buy rate of this group (average '+r2(bs/bv)+'). Check it.')}})
+          left.forEach(function(L2){if(L2.cur===c&&L2.cost){var bv=0,bs=0;b.lines.forEach(function(X){if(X.kind==='line'&&X.cur===c&&X.side==='B'&&X.rate){bv+=X.vol;bs+=X.vol*X.rate}});if(bv&&Math.abs(bs/bv-L2.cost)>0.005)P.info.push('The bracket rate '+L2.cost+' on the '+c+' leftover line is not the buy rate of this group (average '+r2(bs/bv)+'). It is only a reference. Check it.')}})
         }
       })
     }
@@ -658,7 +668,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-18.2';
+var APP_VERSION='2026-12-18.3';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
