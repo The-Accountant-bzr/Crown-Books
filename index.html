@@ -119,6 +119,12 @@ details summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px 0}
 .sheet td.n,.sheet th.n{border-left:1px solid var(--line);padding-left:6px}
 .sheet tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700}
 .sheet tr.sum td{border-bottom:0;font-weight:600}
+.stmt{width:100%;font-size:13px}.stmt td{padding:8px 4px}.stmt td.dd{font-size:12px;color:var(--mute)}.stmt td.n{white-space:nowrap}.stmt th{background:var(--bg);position:sticky;top:0}
+.stmt tr.alt td{background:rgba(31,79,216,.06)}
+.stmt tr.live td{background:rgba(245,166,35,.20)}.stmt tr.live.alt td{background:rgba(245,166,35,.30)}
+.stmt tr.sum td{background:rgba(183,121,31,.14)}.stmt tr.tot td{background:var(--bg)}
+.stmt td{border-bottom:1px solid var(--line)}
+.lvk{display:inline-block;width:12px;height:12px;border-radius:3px;background:rgba(245,166,35,.45);vertical-align:-2px}
 .sheet tr.deal td{background:rgba(31,79,216,.05)}
 .sheet .tag{font-size:10px;padding:1px 6px;border-radius:999px;background:var(--bg);color:var(--mute);margin-left:4px;letter-spacing:.04em}
 .big{font-size:15px}
@@ -678,7 +684,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-18.6';
+var APP_VERSION='2026-12-18.7';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1126,12 +1132,12 @@ function renderLedger(){
     sh+='<div class="chips">'+[['all','All'],['month','This month'],['last','Last month'],['custom','Custom']].map(function(p){return'<button class="chip'+(V.stmt.per===p[0]?' on':'')+'" data-act="stper" data-v="'+p[0]+'">'+p[1]+'</button>'}).join('')+'</div>';
     if(V.stmt.per==='custom')sh+='<div class="two"><input type="date" data-act2="stfrom" value="'+esc(V.stmt.from)+'"><input type="date" data-act2="stto" value="'+esc(V.stmt.to)+'"></div>';
     var tO=0,tI=0;st.rows.forEach(function(r){tO+=r.out;tI+=r.inn});
-    sh+='<div class="scroll"><table class="sheet"><tr><th>Date</th><th>Narration</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr>';
+    sh+='<div class="scroll"><table class="sheet stmt"><tr><th>Date</th><th>Narration</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr>';
     if(rg[0])sh+='<tr class="sum"><td colspan="4" class="mute">Opening</td><td class="n">'+signed(st.open,V.stmt.cur)+'</td></tr>';
-    st.rows.forEach(function(r){sh+='<tr><td>'+esc(fd(r.date))+'</td><td>'+esc(r.narr)+'</td><td class="n oo">'+(r.out?money2(r.out,V.stmt.cur):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,V.stmt.cur):'')+'</td><td class="n">'+signed(r.bal,V.stmt.cur)+'</td></tr>'});
+    st.rows.forEach(function(r,ri){sh+='<tr class="'+rowCls(r.date,ri)+'"><td class="dd">'+esc(fds(r.date))+'</td><td>'+esc(r.narr)+'</td><td class="n oo">'+(r.out?money2(r.out,V.stmt.cur):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,V.stmt.cur):'')+'</td><td class="n">'+signed(r.bal,V.stmt.cur)+'</td></tr>'});
     if(!st.rows.length)sh+='<tr><td colspan="5" class="mute">No entries</td></tr>';
     else sh+='<tr class="tot"><td></td><td>Total</td><td class="n oo">'+money2(r2(tO),V.stmt.cur)+'</td><td class="n ii">'+money2(r2(tI),V.stmt.cur)+'</td><td></td></tr>';
-    sh+='</table></div><div class="flag '+(st.close<0?'bad':'okf')+' big"><b>'+esc(code)+' '+V.stmt.cur+': '+esc(words(st.close,V.stmt.cur))+'</b></div>';
+    sh+='</table></div>'+liveKey(st.rows.some(function(r){return !isClosed(r.date)}))+'<div class="flag '+(st.close<0?'bad':'okf')+' big"><b>'+esc(code)+' '+V.stmt.cur+': '+esc(words(st.close,V.stmt.cur))+'</b></div>';
     sh+='<button class="btn sec" data-act="stimg">Share statement image</button>';
     h+=card('lgStmt',esc(code)+' · '+esc(a.type)+(a.rtl?' · retail':''),sh,true)
   }
@@ -1160,6 +1166,9 @@ function balList(){
    +'<table class="tbal tend"><tr><td>Total OUT</td><td class="n oo">'+money2(to,c)+'</td></tr><tr><td>Total IN</td><td class="n ii">'+money2(ti,c)+'</td></tr></table><div class="tnet">OUT minus IN <b class="'+(to-ti>0?'oo':'ii')+'">'+(to-ti<0?'−':'')+money2(Math.abs(r2(to-ti)),c)+'</b></div>';
   return h
 }
+function fds(d){var s=fd(d);return s.replace(/-(\d\d)(\d\d)$/,'-$2')}
+function rowCls(date,i){return(isClosed(date)?'':'live ')+(i%2?'alt':'')}
+function liveKey(any){return any?'<div class="mute" style="margin:6px 2px"><span class="lvk"></span> Amber rows are live: their day is not closed yet.</div>':''}
 function dtLedger(){
   /* Same look as an account statement. One row per group, only the net that stays in or leaves the wallet.
      DT kept in the wallet = OUT. DT taken out of the wallet = IN. Balance = IN - OUT. */
@@ -1168,15 +1177,16 @@ function dtLedger(){
     var g=gs[ix[k]];g.net=r2(g.net+(m.dir==='in'?m.qty:-m.qty));var t=(m.narr||'').match(/ · deal of (.*)$/);if(t)g.tag=t[1];
     if(m.name&&g.names.indexOf(m.name)<0)g.names.push(m.name)});
   var b=-((S.open&&S.open.DT)||0),tO=0,tI=0;
-  var h='<div class="scroll"><table class="sheet"><tr><th>Date</th><th>Narration</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr><tr class="sum"><td colspan="4" class="mute">Opening</td><td class="n">'+signed(b,'DT')+'</td></tr>',shown=0;
+  var h='<div class="scroll"><table class="sheet stmt"><tr><th>Date</th><th>Narration</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr><tr class="sum"><td colspan="4" class="mute">Opening</td><td class="n">'+signed(b,'DT')+'</td></tr>',shown=0,anyLive=false;
   gs.forEach(function(g){
     if(Math.abs(g.net)<0.005)return;shown++;
     var blk=g.grp?S.blocks.filter(function(x){return x.id===g.grp})[0]:null,nm=g.names.length?g.names.join(', '):(blk&&blk.n?'Group ('+blk.n+')':'DT entry');
     b=r2(b-g.net);if(g.net>0)tO=r2(tO+g.net);else tI=r2(tI-g.net);
-    h+='<tr><td>'+esc(fd(g.date))+'</td><td>'+esc(nm)+(g.tag?' <span class="mute">(deal of '+esc(g.tag)+')</span>':'')+'</td><td class="n oo">'+(g.net>0?money2(g.net,'DT'):'')+'</td><td class="n ii">'+(g.net<0?money2(-g.net,'DT'):'')+'</td><td class="n">'+signed(b,'DT')+'</td></tr>'});
+    if(!isClosed(g.date))anyLive=true;
+    h+='<tr class="'+rowCls(g.date,shown-1)+'"><td class="dd">'+esc(fds(g.date))+'</td><td>'+esc(nm)+(g.tag?' <span class="mute">(deal of '+esc(g.tag)+')</span>':'')+'</td><td class="n oo">'+(g.net>0?money2(g.net,'DT'):'')+'</td><td class="n ii">'+(g.net<0?money2(-g.net,'DT'):'')+'</td><td class="n">'+signed(b,'DT')+'</td></tr>'});
   if(!shown)h+='<tr><td colspan="5" class="mute">No entries. A deal that buys and sells the same DT does not move the wallet.</td></tr>';
   else h+='<tr class="tot"><td></td><td>Total</td><td class="n oo">'+money2(tO,'DT')+'</td><td class="n ii">'+money2(tI,'DT')+'</td><td></td></tr>';
-  return h+'</table></div><div class="flag okf big"><b>DT wallet: '+signed(b,'DT')+'</b></div>'
+  return h+'</table></div>'+liveKey(anyLive)+'<div class="flag okf big"><b>DT wallet: '+signed(b,'DT')+'</b></div>'
 }
 function batchList(){
   var f=fifo(S),h='';
