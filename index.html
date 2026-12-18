@@ -62,8 +62,10 @@ td{padding:6px 3px;border-bottom:1px solid var(--line);vertical-align:top}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .oo{color:var(--out)}.ii{color:var(--in)}
 .boxes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
-.box{background:var(--card);box-shadow:var(--sh);border:0;border-radius:16px;padding:10px;text-align:left}
-.box label{font-size:11px;color:var(--mute);display:block}.box b{font-size:19px;display:block;font-variant-numeric:tabular-nums}.box small{font-size:12px;color:var(--mute)}
+.box{background:var(--card);box-shadow:var(--sh);border:0;border-top:3px solid var(--line);border-radius:16px;padding:11px 12px;text-align:left;color:var(--ink)}
+.box.oo{border-top-color:var(--out)}.box.ii{border-top-color:var(--in)}.box.nil{border-top-color:var(--mute)}
+.nil{color:var(--mute);font-weight:600;letter-spacing:.04em}
+.box label{font-size:11px;color:var(--mute);display:block;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px}.box b{font-size:19px;display:block;font-variant-numeric:tabular-nums}.box small{font-size:12px;color:var(--mute)}
 .bnav{position:fixed;left:0;right:0;bottom:0;background:var(--card);box-shadow:0 -4px 18px rgba(20,30,60,.08);display:flex;gap:2px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:6}
 .bnav button{flex:1;border:0;background:none;color:var(--mute);font-size:12px;font-weight:700;padding:9px 2px;border-radius:10px}
 .bnav button{position:relative;transition:background .15s}
@@ -114,12 +116,13 @@ details summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px 0}
 .act button{border:0;background:none;color:var(--acc);font-size:13px;padding:3px 5px}
 .act button.del{color:var(--bad)}
 .sheet{border-collapse:separate;border-spacing:0;font-size:14px}
-.sheet th{padding:5px 4px;border-bottom:2px solid var(--ink);color:var(--ink);font-size:11.5px;letter-spacing:.04em;text-transform:uppercase}
-.sheet td{padding:9px 4px;border-bottom:1px solid var(--line)}
+.sheet{width:100%}.sheet th{padding:8px 5px;background:var(--bg);border-bottom:2px solid var(--line);color:var(--mute);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}.sheet th:first-child{border-radius:10px 0 0 0}.sheet th:last-child{border-radius:0 10px 0 0}
+.sheet td{padding:10px 5px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.sheet tr:nth-child(even):not(.deal):not(.tot):not(.sum) td{background:rgba(31,79,216,.04)}
 .sheet td.n,.sheet th.n{border-left:1px solid var(--line);padding-left:6px}
-.sheet tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700}
+.sheet tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;background:var(--bg)}
 .sheet tr.sum td{border-bottom:0;font-weight:600}
-.stmt{width:100%;font-size:13px}.stmt td{padding:8px 4px}.stmt td.dd{font-size:12px;color:var(--mute)}.stmt td.n{white-space:nowrap}.stmt th{background:var(--bg);position:sticky;top:0}
+.stmt{width:100%;font-size:13px}.stmt td{padding:8px 4px}.stmt td.dd{font-size:12px;color:var(--mute)}.stmt td.n{white-space:nowrap}.stmt th{background:var(--bg);position:sticky;top:0}.stmt td.n{font-weight:600}
 .stmt tr.alt td{background:rgba(31,79,216,.06)}
 .stmt tr.live td{background:rgba(245,166,35,.20)}.stmt tr.live.alt td{background:rgba(245,166,35,.30)}
 .stmt tr.sum td{background:rgba(183,121,31,.14)}.stmt tr.tot td{background:var(--bg)}
@@ -693,7 +696,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-19.5';
+var APP_VERSION='2026-12-19.6';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -962,7 +965,7 @@ function editGrp(gid){
 function edSnap(){try{localStorage.setItem(KEY+'.before-edit',exportJSON(S))}catch(e){}}
 function edOpen(k,gid,i,date){
   if(closedStop(date,function(){edOpen(k,gid,i,date)}))return;
-  V.ed={k:k,gid:gid,i:i==null?null:+i};V.edDel=false;V.edMsg='';render(true)
+  V.ed={k:k,gid:gid,i:i==null?null:+i};V.edInr=null;V.edOth=null;V.edDel=false;V.edMsg='';render(true)
 }
 function edMsgHtml(){return'<div id="edMsg" style="margin-top:6px">'+(V.edMsg?'<div class="flag bad">'+esc(V.edMsg)+'</div>':'')+'</div>'}
 function edBtns(){return'<div class="two" style="margin-top:8px"><button class="btn" data-act="edsave">Save correction</button><button class="btn sec" data-act="edcancel">Cancel</button></div><div style="margin-top:6px"><button class="act" style="border:0;background:none;color:var(--bad);font-size:14px" data-act="eddel">'+(V.edDel?'sure? tap again to delete':'delete this entry')+'</button></div>'}
@@ -983,10 +986,18 @@ function edInrPanel(gid){
    +'<label class="l">Amount (INR)</label><input id="edA" type="number" inputmode="decimal" value="'+o.amt+'">'
    +edMsgHtml()+edBtns()+'</div></td></tr>'
 }
+function edInrChips(b,i){
+  var raws=(b.text||'').split('\n').filter(function(x){return x.trim()}),L=parseLine(raws[i]||'');
+  if(L.kind!=='line'||L.op!=='mul'||L.name==='AZ'||L.via==='AZ')return'';
+  var li=i;
+  var o=(b.opts||[])[li]||{},cur=V.edInr!=null?V.edInr:(o.inr||'');
+  return'<div class="chips" style="margin-top:6px"><span class="mute">Is the INR paid?</span>'+[['pending','Not paid yet'],['az','Through AZ'],['other','Another account']].map(function(x){return'<button type="button" class="chip'+(cur===x[0]?' on':'')+'" data-act="edinr" data-v="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>'
+   +(cur==='other'?'<input id="edOth" type="text" autocapitalize="characters" autocomplete="off" placeholder="Account code" value="'+esc(V.edOth!=null?V.edOth:(o.other||''))+'" style="margin-top:6px">':'')
+}
 function edLinePanel(b,i){
   var raws=(b.text||'').split('\n').filter(function(x){return x.trim()});
   return'<div class="rv" style="margin:6px 0"><div class="mute">Correct this line, as the boss wrote it. The whole group is checked again and replaced only if it tallies.</div>'
-   +'<input id="edLn" type="text" autocomplete="off" autocapitalize="off" value="'+esc(raws[i]||'')+'">'
+   +'<input id="edLn" type="text" autocomplete="off" autocapitalize="off" value="'+esc(raws[i]||'')+'">'+edInrChips(b,i)
    +edMsgHtml()+'<div class="two" style="margin-top:8px"><button class="btn" data-act="edsave">Save correction</button><button class="btn sec" data-act="edcancel">Cancel</button></div>'
    +'<div style="margin-top:6px"><button class="act" style="border:0;background:none;color:var(--bad);font-size:14px" data-act="eddel">'+(V.edDel?'sure? tap again to delete this whole group':'delete this whole group')+'</button></div></div>'
 }
@@ -1031,10 +1042,13 @@ function edSave(){
   if(!nb||pm.length!==1)return edFail('This line could not be read as part of the same group. Check it.');
   nb.date=b.date;nb.n=b.n;if(b.origDate)nb.origDate=b.origDate;if(b.title)nb.title=b.title;nb.allowDup=true;
   nb.lines.forEach(function(L,j){var o=b.opts&&b.opts[j];if(o){L.inr=o.inr||undefined;L.other=o.other;L.okRate=o.okRate;L.okSettle=o.okSettle}});
+  var ek=E.i;
+  var othEl=$('edOth');
+  if(ek>=0&&nb.lines[ek]&&V.edInr!=null&&parseLine(nt).op==='mul'){nb.lines[ek].inr=V.edInr;if(V.edInr==='other')nb.lines[ek].other=(othEl?othEl.value:'').trim().toUpperCase()}
   var S2=JSON.parse(exportJSON(S));delGroup(S2,E.gid);
   var P=planBlock(S2,nb);
   if(P.errors.length)return edFail(P.errors.map(function(e){return e.m}).join(' '));
-  if(P.need.length)return edFail('This line needs the INR choice again. Delete the group and post it again.');
+  if(P.need.length)return edFail('Choose whether the INR is paid for this line (Not paid yet, Through AZ or Another account).');
   edSnap();var at=b.at,sum=b.sum;
   delGroup(S,E.gid);var ng=commitPlan(S,nb,P,{sum:sum});
   var nbk=S.blocks.filter(function(x){return x.id===ng})[0];if(nbk)nbk.at=at;
@@ -1170,8 +1184,8 @@ function perRange(){
   if(st.per==='custom')return[st.from||'',st.to||''];
   return['','']
 }
-function boxHtml(label,big,small,act,v){
-  return'<button class="box"'+(act?' data-act="'+act+'" data-v="'+v+'"':'')+'><label>'+label+'</label><b>'+big+'</b><small>'+small+'</small></button>'
+function boxHtml(label,big,small,act,v,tone){
+  return'<button class="box '+(tone||'')+'"'+(act?' data-act="'+act+'" data-v="'+v+'"':'')+'><label>'+label+'</label><b>'+big+'</b><small>'+small+'</small></button>'
 }
 var FND_SRC=[['all','All'],['aed','AED cash'],['inr','INR cash'],['deals','Deals'],['dt','DT stock']];
 function entryList(src){
@@ -1220,13 +1234,18 @@ function findHtml(q){
   }).join('')+(hits.length>n?'<button class="btn sec" style="margin-top:8px" data-act="fndmore">Show '+Math.min(15,hits.length-n)+' more</button>':'')
 }
 function fndChips(){var src=V.fndSrc||'all';return'<div class="chips">'+FND_SRC.map(function(x){return'<button type="button" class="chip'+(x[0]===src?' on':'')+'" data-act="fndsrc" data-v="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>'}
-function oiTxt(b,c){return Math.abs(b)<0.005?'0':b<0?'<span class="oo">OUT '+money(-b,c)+'</span>':'<span class="ii">IN '+money(b,c)+'</span>'}
+function nilTxt(){return'<span class="nil">NIL</span>'}
+function posTxt(n,c){return Math.abs(n)<0.005?nilTxt():n<0?'<span class="oo">OUT '+money(-n,c)+'</span>':'<span class="ii">IN '+money(n,c)+'</span>'}
+function tone(n){return Math.abs(n)<0.005?'nil':n<0?'oo':'ii'}
+function oiTxt(b,c){return Math.abs(b)<0.005?nilTxt():b<0?'<span class="oo">OUT '+money(-b,c)+'</span>':'<span class="ii">IN '+money(b,c)+'</span>'}
 function renderLedger(){
+  var aedP=stockPos(S,'AED'),dtP=stockPos(S,'DT'),amB=bal(S,'AMAN','AED'),azB=bal(S,'AZ','INR');
+  function stk(n,c){return Math.abs(n)<0.005?nilTxt():'<span class="'+(n<0?'oo':'ii')+'">'+money(n,c)+'</span>'}
   var h='<div class="boxes">'
-   +boxHtml('Crown AED position',money(stockPos(S,'AED'),'AED'),'cash in the office','','')
-   +boxHtml('DT stock',money(stockPos(S,'DT'),'DT'),'USDT','dtfold','')
-   +boxHtml('Aman AED',oiTxt(bal(S,'AMAN','AED'),'AED'),'tap for statement','openacct','AMAN')
-   +boxHtml('AZ (Aman INR)',oiTxt(bal(S,'AZ','INR'),'INR'),'tap for statement','openacct','AZ')
+   +boxHtml('Crown AED position',stk(aedP,'AED'),'cash in the office','','',tone(aedP))
+   +boxHtml('DT stock',stk(dtP,'DT'),'USDT','dtfold','',tone(dtP))
+   +boxHtml('Aman AED',oiTxt(amB,'AED'),'tap for statement','openacct','AMAN',tone(amB))
+   +boxHtml('AZ (Aman INR)',oiTxt(azB,'INR'),'tap for statement','openacct','AZ',tone(azB))
    +'</div>';
   h+=card('lgFind','Account statement','<div class="fld"><input type="text" class="acin" id="stAcct" data-cur="" autocomplete="off" autocapitalize="characters" placeholder="Search an account code" value="'+esc(V.stmt.acct)+'"><div class="chips sugg"></div></div>',true);
   var code=findAcct(S,V.stmt.acct);
@@ -1731,6 +1750,7 @@ document.addEventListener('click',function(e){
   if(a==='editgrp'){editGrp(v);return}
   if(a==='editcash'){editCash(v);return}
   if(a==='editln'){if(e.target.closest&&e.target.closest('.rv'))return;edOpen('ln',v,t.getAttribute('data-i'),t.getAttribute('data-d'));return}
+  if(a==='edinr'){var oe=$('edLn');V.edLnVal=oe?oe.value:null;V.edInr=v;render(true);if(V.edLnVal!=null&&$('edLn'))$('edLn').value=V.edLnVal;return}
   if(a==='edsave'){edSave();return}
   if(a==='edcancel'){V.ed=null;V.edDel=false;V.edMsg='';render(true);return}
   if(a==='eddel'){edDelete();return}
