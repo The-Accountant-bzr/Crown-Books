@@ -301,7 +301,7 @@ function finishBlock(b){
     }
   });
   (function(){var ls=b.lines.filter(function(L){return L.kind==='line'&&L.op!=='div'}),lo=b.lines.filter(function(L){return L.kind==='leftover'&&L.letter});
-    if(ls.length===1&&!ls[0].side&&lo.length===1){ls[0].side=lo[0].letter==='p'?'S':'B';ls[0].sideFromLeftover=true}})();
+    if(ls.length===1&&!ls[0].side&&lo.length===1){ls[0].side=lo[0].letter==='p'?'B':'S';ls[0].sideFromLeftover=true}})();
   b.hash=hashStr(b.date+'|'+b.lines.map(function(L){return L.raw.replace(/\s+/g,' ').toLowerCase()}).join('|'));
   return b
 }
@@ -425,7 +425,7 @@ function planBlock(S,b){
       var narr=money(L.vol,L.cur)+' '+L.cur+' × '+L.rate;
       if(L.kind!=='aman'&&!isAman&&!rr)nonAman++;
       if(!isAman&&!rr){tot[L.cur][L.side]+=L.vol}
-      if(!rr)P.moves.push({date:date,cur:L.cur,dir:L.side==='B'?'in':'out',qty:L.vol,rate:L.rate,layer:L.side==='B',consume:L.side==='S',pos:true,name:L.name,narr:(L.side==='B'?'Bought ':'Sold ')+narr+(L.name?' ('+L.name+')':'')});
+      if(!rr)P.moves.push({date:date,cur:L.cur,dir:L.side==='B'?'in':'out',qty:L.vol,rate:L.rate,layer:L.side==='B',consume:L.side==='S',pos:true,name:L.name,viaAed:L.cur==='DT'&&L.settle==='AED',xr:L.ref&&L.ref.rate>0?L.ref.rate:null,narr:(L.side==='B'?'Bought ':'Sold ')+narr+(L.name?' ('+L.name+')':'')});
       if(L.cur==='AED')P.rates.push({date:date,aed:L.vol,rate:L.rate});
       if(isAman){
         if(L.cur!=='AED'){err('Aman lines are AED only.',L);return}
@@ -444,13 +444,15 @@ function planBlock(S,b){
         P.tally.push({cur:'INR',lines:[['Line (volume × rate)',amt],['AZ line',r2(il2.vol)]],diff:r2(amt-il2.vol),ok:Math.abs(amt-il2.vol)<=1,note:'Rounding up to ₹1 is accepted'});
         P.info.push('Crown '+(sold?'sold':'bought')+' AED. '+L.name+' AED ledger '+(sold?'IN':'OUT')+' '+money(L.vol,'AED')+' (clears the cash book entry). AZ INR '+(sold?'OUT':'IN')+' '+money(il2.vol,'INR')+'. The cash book moves the AED cash, so the stock is not moved again.')
       } else if(L.settle==='AED'&&L.cur==='DT'){
-        if(L.sideFromLeftover)P.info.push('Row '+(L.row+1)+' has no P or V. Read as a '+(L.side==='S'?'sale (P)':'purchase (V)')+' from the '+String(left[0]&&left[0].letter||'').toUpperCase()+' on the '+L.cur+' line below.');
-        if(L.ref&&L.ref.amt>0&&L.ref.rate>0){
-          var calc=r2(amt),eff=L.rate*L.ref.rate;
-          P.info.push('Reference only: the boss gives AED '+money(L.ref.amt,'AED')+' sold at '+L.ref.rate+' (about ₹'+money(L.ref.amt*L.ref.rate,'INR')+'), which is '+(Math.round(eff*100)/100)+' INR per DT. It is not used in the books.');
+        if(L.sideFromLeftover)P.info.push('Row '+(L.row+1)+' has no P or V. The '+L.cur+' line below is '+String(left[0]&&left[0].letter||'').toUpperCase()+' (kept in the wallet), so this line is read as a '+(L.side==='S'?'sale (P)':'purchase (V)')+'.');
+        var xr=L.ref&&L.ref.rate>0?L.ref.rate:null,inrEq=xr||anyAedRate(S,date);
+        if(L.ref&&L.ref.amt>0&&xr){
+          var calc=r2(amt),eff=L.rate*xr;
+          P.info.push('The boss gives AED '+money(L.ref.amt,'AED')+' sold at '+xr+' (about ₹'+money(L.ref.amt*xr,'INR')+'), so this DT is valued at '+(Math.round(eff*100)/100)+' INR each for the stock and the profit. The AED ledger uses volume × rate.');
           if(Math.abs(L.ref.amt-calc)>0.05)P.warns.push({row:L.row,m:'The bracket AED '+money(L.ref.amt,'AED')+' differs from volume × rate = '+money(calc,'AED')+'. The books use '+money(calc,'AED')+'.'});
-          left.forEach(function(L3){if(L3.cur==='DT'&&L3.cost&&Math.abs(L3.cost-eff)>0.05)P.warns.push({row:L3.row,m:'The bracket rate '+L3.cost+' on this line differs from '+L.rate+' × '+L.ref.rate+' = '+(Math.round(eff*100)/100)+'. Check it.'})})
-        }
+          left.forEach(function(L3){if(L3.cur==='DT'&&L3.cost&&Math.abs(L3.cost-eff)>0.05)P.warns.push({row:L3.row,m:'The bracket rate '+L3.cost+' on this line differs from '+L.rate+' × '+xr+' = '+(Math.round(eff*100)/100)+'. Check it.'})})
+        } else if(inrEq)P.info.push('DT priced in AED. For stock and profit it is valued at '+L.rate+' × '+(Math.round(inrEq*10000)/10000)+' (the latest AED rate) = '+(Math.round(L.rate*inrEq*100)/100)+' INR each.');
+        else err('This DT is priced in AED, so the app needs an AED rate to value it in INR. Add it in brackets like (150.08 aed sale @ 27.23), or post an AED deal for the day first.',L);
         if(L.rate>0&&L.rate<10)P.info.push('Row '+(L.row+1)+': the rate '+L.rate+' is small, so this DT deal is settled in AED. '+L.name+' AED ledger gets '+(L.side==='B'?'IN':'OUT')+' '+money(amt,'AED')+'.');
         post(L.name,'AED',L.side==='B'?'in':'out',amt,narr,L)
       } else {
@@ -480,7 +482,7 @@ function planBlock(S,b){
         if(Math.abs(Math.abs(diff)-t.L)>TOL)err(c+' volumes do not match: bought '+money(t.B,c)+', sold '+money(t.S,c)+', leftover line '+money(t.L,c)+'. Difference '+money(diff,c)+'.')
         else if(t.L>0){
           P.info.push(diff>=0?c+' leftover '+money(t.L,c)+' stays in Crown stock.':c+' '+money(t.L,c)+' is taken from Crown stock (sold more than bought).');
-          left.forEach(function(L2){if(L2.cur===c&&L2.cost){var bv=0,bs=0;b.lines.forEach(function(X){if(X.kind==='line'&&X.cur===c&&X.side==='B'&&X.rate){bv+=X.vol;bs+=X.vol*X.rate}});if(bv&&Math.abs(bs/bv-L2.cost)>0.005)P.info.push('The bracket rate '+L2.cost+' on the '+c+' leftover line is not the buy rate of this group (average '+r2(bs/bv)+'). It is only a reference. Check it.')}})
+          left.forEach(function(L2){if(L2.cur===c&&L2.cost){var bv=0,bs=0;b.lines.forEach(function(X){if(X.kind==='line'&&X.cur===c&&X.side==='B'&&X.rate){var xe=X.rate;if(X.cur==='DT'&&X.settle==='AED')xe=X.rate*((X.ref&&X.ref.rate)||anyAedRate(S,date)||1);bv+=X.vol;bs+=X.vol*xe}});if(bv&&Math.abs(bs/bv-L2.cost)>0.005)P.info.push('The bracket rate '+L2.cost+' on the '+c+' leftover line is not the buy rate of this group (average '+r2(bs/bv)+'). It is only a reference. Check it.')}})
         }
       })
     }
@@ -502,7 +504,7 @@ function nextId(S){return S.seq++}
 function commitPlan(S,b,P,meta){
   var gid='g'+nextId(S);
   P.posts.forEach(function(p){S.post.push({id:nextId(S),grp:gid,acct:p.acct,cur:p.cur,dir:p.dir,amt:p.amt,narr:p.narr,date:p.date})});
-  P.moves.forEach(function(m){S.moves.push({id:nextId(S),grp:gid,date:m.date,cur:m.cur,dir:m.dir,qty:m.qty,rate:m.rate,layer:m.layer,consume:m.consume,pos:m.pos,name:m.name,narr:m.narr})});
+  P.moves.forEach(function(m){S.moves.push({id:nextId(S),grp:gid,date:m.date,cur:m.cur,dir:m.dir,qty:m.qty,rate:m.rate,layer:m.layer,consume:m.consume,pos:m.pos,name:m.name,viaAed:m.viaAed||false,xr:m.xr||null,narr:m.narr})});
   P.rates.forEach(function(r){S.rates.push({date:r.date,aed:r.aed,rate:r.rate,grp:gid})});
   if(P.profitAED!=null)S.profits.push({id:nextId(S),grp:gid,date:b.date,aed:P.profitAED});
   S.blocks.push(Object.assign({id:gid,date:b.date,n:b.n||null,hash:b.hash||null,type:b.type,text:(b.lines||[]).map(function(L){return L.raw}).join('\n'),at:Date.now()},meta||{}));
@@ -566,10 +568,10 @@ function readback(S,P){
 function fifo(S){
   var res={left:{AED:[],DT:[]},wait:{AED:[],DT:[]},matches:[]};
   ['AED','DT'].forEach(function(cur){
-    var ev=S.moves.filter(function(m){return m.cur===cur&&(m.layer||m.consume)}).sort(byDateId);
+    var ev=S.moves.filter(function(m){return m.cur===cur&&(m.layer||m.consume)}).sort(byDateId).map(function(m){if(!m.viaAed)return m;var x=m.xr||anyAedRate(S,m.date),o={};for(var k in m)o[k]=m[k];o.aedPrice=m.rate;o.rate=x>0?m.rate*x:NaN;return o});
     var q=[],w=[];
     function match(s,l,t){
-      res.matches.push({date:s.date>l.date?s.date:l.date,sid:s.id,grp:s.grp,name:s.name,cur:cur,qty:r2(t),saleRate:s.rate,costRate:l.rate,costDate:l.date,costName:l.name,profitINR:r2(t*(s.rate-l.rate))})
+      res.matches.push({date:s.date>l.date?s.date:l.date,sid:s.id,grp:s.grp,name:s.name,cur:cur,qty:r2(t),saleRate:s.rate,costRate:l.rate,costDate:l.date,costName:l.name,profitINR:(isFinite(s.rate)&&isFinite(l.rate))?r2(t*(s.rate-l.rate)):0,bad:!(isFinite(s.rate)&&isFinite(l.rate))})
     }
     ev.forEach(function(e){
       if(e.layer){
@@ -586,6 +588,14 @@ function fifo(S){
   });
   return res
 }
+function anyAedRate(S,date){
+  var d=dayRate(S,date);if(d)return d.rate;
+  var best=null,bd='';
+  S.rates.forEach(function(r){if(r.date<=date&&r.date>=bd&&r.rate>0){bd=r.date;best=r.rate}});
+  if(best)return best;
+  var ks=Object.keys(S.dayRate||{}).filter(function(k){return k<=date&&S.dayRate[k]>0}).sort();
+  return ks.length?S.dayRate[ks[ks.length-1]]:null
+}
 function avgSaleRate(S,grp,cur){
   var q=0,v=0;S.moves.forEach(function(m){if(m.grp===grp&&m.cur===cur&&m.consume){q+=m.qty;v+=m.qty*m.rate}});
   return q>0?v/q:null
@@ -601,7 +611,7 @@ function profitLines(S){
   f.matches.forEach(function(m){
     var rate=null,aed=null,note='';
     if(m.cur==='AED'){var r=avgSaleRate(S,m.grp,'AED');if(r){rate=r;aed=r2(m.profitINR/r)}}
-    else{var d=dayRate(S,m.date);if(d){rate=d.rate;aed=r2(m.profitINR/d.rate)}else note='needs an AED rate for '+fd(m.date)}
+    else{var d=dayRate(S,m.date);if(m.bad)note='needs an AED rate to value the DT bought or sold in AED';else if(d){rate=d.rate;aed=r2(m.profitINR/d.rate)}else note='needs an AED rate for '+fd(m.date)}
     out.push({date:m.date,kind:'fifo',cur:m.cur,aed:aed,inr:m.profitINR,rate:rate,note:note,qty:m.qty,saleRate:m.saleRate,costRate:m.costRate,costDate:m.costDate,costName:m.costName,name:m.name,grp:m.grp})
   });
   out.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});
@@ -668,7 +678,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-18.3';
+var APP_VERSION='2026-12-18.4';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
