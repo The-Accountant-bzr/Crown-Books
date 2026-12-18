@@ -691,7 +691,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-19.3';
+var APP_VERSION='2026-12-19.4';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -791,6 +791,8 @@ function render(keep){
 }
 function sheetTitle(){return(V.date===todayDubai()?'Today\'s sheet':'Sheet')+' · '+esc(fd(V.date))}
 function delBtn(gid){return'<button data-act="delgrp" data-v="'+esc(gid)+'">del</button>'}
+function cashBtns(gid){return'<button data-act="editcash" data-v="'+esc(gid)+'">edit</button>'+delBtn(gid)}
+function dealBtns(gid){return'<button data-act="editgrp" data-v="'+esc(gid)+'">edit</button>'+delBtn(gid)}
 
 /* ----- AED cash book ----- */
 function aedSheet(day,dt){
@@ -800,12 +802,12 @@ function aedSheet(day,dt){
     var b=S.blocks.filter(function(x){return x.id===m.grp})[0],cash=b&&b.type==='aedcash',code,narr;
     if(cash){var p=S.post.filter(function(x){return x.grp===m.grp})[0]||{};code=p.acct;narr=p.narr}else{code=findAcct(S,m.name)||m.name||'—';narr=m.narr}
     h+='<tr class="'+(cash?'':'deal')+'"><td>'+(i+1)+'</td><td><b>'+esc(code)+'</b>'+(cash?'':'<span class="tag">DEAL</span>')+'<br><span class="mute">'+esc(narr||'')+'</span></td>'
-      +'<td class="n oo">'+(m.dir==='out'?money2(m.qty,'AED'):'')+'</td><td class="n ii">'+(m.dir==='in'?money2(m.qty,'AED'):'')+'</td><td class="act">'+(cash?delBtn(m.grp):'')+'</td></tr>'
+      +'<td class="n oo">'+(m.dir==='out'?money2(m.qty,'AED'):'')+'</td><td class="n ii">'+(m.dir==='in'?money2(m.qty,'AED'):'')+'</td><td class="act">'+(cash?cashBtns(m.grp):(m.grp?dealBtns(m.grp):''))+'</td></tr>'
   });
   h+='<tr class="tot"><td></td><td>Total</td><td class="n oo">'+money2(day.tout,'AED')+'</td><td class="n ii">'+money2(day.tin,'AED')+'</td><td></td></tr>'
    +'<tr class="sum"><td></td><td>Opening</td><td colspan="2" class="n">'+money2(day.open,'AED')+'</td><td></td></tr>'
    +'<tr class="tot"><td></td><td>Closing cash</td><td colspan="2" class="n">'+money2(day.close,'AED')+'</td><td></td></tr></table></div>';
-  if(day.rows.some(function(m){var b=S.blocks.filter(function(x){return x.id===m.grp})[0];return !(b&&b.type==='aedcash')}))h+='<div class="mute" style="margin-top:6px">Shaded rows come from posted deals. Delete them in the Deals tab.</div>';
+  if(day.rows.some(function(m){var b=S.blocks.filter(function(x){return x.id===m.grp})[0];return !(b&&b.type==='aedcash')}))h+='<div class="mute" style="margin-top:6px">Shaded rows come from posted deals. Edit or delete takes the whole deal group back.</div>';
   return h
 }
 function renderAed(){
@@ -890,7 +892,7 @@ function inrSheet(day,dt){
   var h='<div class="scroll"><table class="sheet"><tr><th>#</th><th>Account / narration</th><th class="n">OUT</th><th class="n">IN</th><th></th></tr>',seen={};
   day.rows.forEach(function(p,i){
     var first=!seen[p.grp];seen[p.grp]=1;
-    h+='<tr><td>'+(i+1)+'</td><td><b>'+esc(p.acct)+'</b><br><span class="mute">'+esc(p.narr||'')+'</span></td><td class="n oo">'+(p.dir==='out'?money2(p.amt,'INR'):'')+'</td><td class="n ii">'+(p.dir==='in'?money2(p.amt,'INR'):'')+'</td><td class="act">'+(first?delBtn(p.grp):'')+'</td></tr>'
+    h+='<tr><td>'+(i+1)+'</td><td><b>'+esc(p.acct)+'</b><br><span class="mute">'+esc(p.narr||'')+'</span></td><td class="n oo">'+(p.dir==='out'?money2(p.amt,'INR'):'')+'</td><td class="n ii">'+(p.dir==='in'?money2(p.amt,'INR'):'')+'</td><td class="act">'+(first?cashBtns(p.grp):'')+'</td></tr>'
   });
   h+='<tr class="tot"><td></td><td>Total</td><td class="n oo">'+money2(day.out,'INR')+'</td><td class="n ii">'+money2(day.inn,'INR')+'</td><td></td></tr></table></div>'
    +(Math.abs(day.out-day.inn)<0.005?'<div class="flag okf">OUT and IN are equal. This sheet balances.</div>':'<div class="flag bad">OUT and IN are not equal. Difference '+money2(Math.abs(day.out-day.inn),'INR')+'. Check the entries.</div>');
@@ -944,10 +946,21 @@ function dealRows(list,ro){
 }
 function editGrp(gid){
   var b=S.blocks.filter(function(x){return x.id===gid})[0];if(!b)return;
-  if(closedStop(b.date))return;
+  if(closedStop(b.date,function(){editGrp(gid)}))return;
   var n=S.post.filter(function(p){return p.grp===gid}).length;
   modal('<h3>Edit this group?</h3><div class="rb">'+esc(fd(b.date))+(b.n?' · group '+esc(b.n):'')+'</div><div class="flag warn">This removes the '+n+' postings of this group and its stock moves. The message comes back into the Deals box so you can fix it and post again.</div>','Take back and edit',function(){
-    var t=b.text;delGroup(S,gid);save();V.msg=t+(V.msg?'\n\n'+V.msg:'');V.blocks=[];V.plans=[];V.dayView=null;toast('Message is back in the box');setTab('deals')
+    var t=b.text;delGroup(S,gid);save();V.date=b.date;V.pinned=b.date!==todayDubai();V.msg=t+(V.msg?'\n\n'+V.msg:'');V.blocks=[];V.plans=[];V.dayView=null;toast('Message is back in the box');setTab('deals')
+  })
+}
+function editCash(gid){
+  var b=S.blocks.filter(function(x){return x.id===gid})[0];if(!b)return;
+  if(closedStop(b.date,function(){editCash(gid)}))return;
+  var ps=S.post.filter(function(p){return p.grp===gid});if(!ps.length)return;
+  var inr=b.type==='inrcash',line=inr?ps.map(function(p){return esc(p.acct)+' '+(p.dir==='out'?'OUT ':'IN ')+money2(p.amt,'INR')}).join(' · '):esc(ps[0].acct)+' '+(ps[0].dir==='out'?'OUT ':'IN ')+money2(ps[0].amt,'AED');
+  modal('<h3>Edit this entry?</h3><div class="rb">'+esc(fd(b.date))+' · '+line+(ps[0].narr?' · '+esc(ps[0].narr):'')+'</div><div class="flag warn">This entry is taken back and its values come into the form. Change what is wrong, then tap Add entry. If you leave without adding it, it is gone.</div>','Take back and edit',function(){
+    if(inr){var o=ps.filter(function(p){return p.dir==='out'})[0]||{},i=ps.filter(function(p){return p.dir==='in'})[0]||{};V.inr={out:o.acct||'',inn:i.acct||'',amt:String(o.amt||i.amt||''),narr:ps[0].narr||''}}
+    else V.aed={acct:ps[0].acct,dir:ps[0].dir,amt:String(ps[0].amt),narr:ps[0].narr||''};
+    delGroup(S,gid);save();V.dayView=null;V.date=b.date;V.pinned=b.date!==todayDubai();V.fold[inr?'inrNew':'aedNew']=true;toast('Entry is back in the form');setTab(inr?'inr':'aed')
   })
 }
 function renderDeals(){
@@ -1058,7 +1071,7 @@ function postBlock(bi){
 }
 function delGrp(gid){
   var b=S.blocks.filter(function(x){return x.id===gid})[0];if(!b)return;
-  if(closedStop(b.date))return;
+  if(closedStop(b.date,function(){delGrp(gid)}))return;
   var n=S.post.filter(function(p){return p.grp===gid}).length;
   modal('<h3>Delete this entry?</h3><div class="rb">'+esc(fd(b.date))+' '+esc(b.sum||(b.text||'').split('\n')[0])+'</div><div class="flag warn">This removes '+n+' postings and its stock moves. It cannot be undone.</div>','Delete',function(){delGroup(S,gid);save();toast('Deleted');render(true)})
 }
@@ -1324,17 +1337,19 @@ function dayViewCard(dt){
   var h=(V.dayFrom?'<div class="flag okf">From your search: <b>'+esc(V.dayFrom)+'</b></div>':'')+'<div class="two" style="margin-bottom:10px"><button class="btn sec" data-act="dayclose">Close view</button><button class="btn" data-act="reopen" data-v="'+dt+'">Reopen to edit</button></div><div class="two"><div class="box"><label>Opening cash</label><b>'+money2(a.open,'AED')+'</b></div><div class="box"><label>Closing cash</label><b>'+money2(a.close,'AED')+'</b></div></div>'
    +'<h2 style="margin:12px 0 6px">AED cash book</h2>'+aedSheet(a,dt)
    +'<h2 style="margin:12px 0 6px">INR cash book</h2>'+inrSheet(ni,dt)
-   +'<h2 style="margin:12px 0 6px">Deals ('+deals.length+')</h2>'+dealRows(deals,true)
+   +'<h2 style="margin:12px 0 6px">Deals ('+deals.length+')</h2>'+dealRows(deals,false)
    +(whereNote(dt)?'<div class="mute" style="margin-top:10px">'+esc(whereNote(dt))+'</div>':'')
-   +'<div class="mute" style="margin-top:10px">To change a cash entry or a deal, tap Reopen this day. Deals can be taken back for editing from the Deals tab.</div>'
+   +'<div class="mute" style="margin-top:10px">Tap edit or del on any row. If this day is closed, the app asks to reopen it first.</div>'
    +'<div class="two" style="margin-top:10px"><button class="btn sec" data-act="dayclose">Close view</button><button class="btn" data-act="reopen" data-v="'+dt+'">Reopen this day</button></div>';
   return card('dyView','Day view · '+esc(fd(dt)),h,true)
 }
 /* ----- Close day (review, then close) ----- */
 function isClosed(d){return !!(S.closed&&S.closed[d])}
-function closedStop(d){
+function reopenDay(d){if(S.closed&&S.closed[d]){delete S.closed[d];S.chg=(S.chg||0)+1;save()}V.dayFrom='';V.date=d;V.pinned=d!==todayDubai();V.dayView=''}
+function closedStop(d,again){
   if(!isClosed(d))return false;
-  modal('<h3>'+esc(fd(d))+' is closed</h3><div class="flag warn">This day was reviewed and closed, so nothing can be added, changed or deleted on it. To change it, open the Day tab, tap View on this date, then Reopen to edit.</div>',null,null,'Close');
+  if(again){modal('<h3>'+esc(fd(d))+' is closed</h3><div class="flag warn">This day was reviewed and closed. Reopen it to change this entry. You can close it again after you check it.</div>','Reopen this day',function(){reopenDay(d);toast('Day reopened: '+fd(d));setTimeout(again,0)});return true}
+  modal('<h3>'+esc(fd(d))+' is closed</h3><div class="flag warn">This day was reviewed and closed, so nothing can be added here. To change it, open the Day tab, tap View on this date, then Reopen to edit.</div>',null,null,'Close');
   return true
 }
 function nextDay(d){var t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+1);return t.toISOString().slice(0,10)}
@@ -1628,6 +1643,7 @@ document.addEventListener('click',function(e){
   if(a==='post'){postBlock(+bi);return}
   if(a==='delgrp'){delGrp(v);return}
   if(a==='editgrp'){editGrp(v);return}
+  if(a==='editcash'){editCash(v);return}
   if(a==='openacct'){V.stmt.acct=v;var ac=S.accounts[v];V.stmt.cur=ac.cur[0];V.fold.lgStmt=true;setTab('ledger');var sc=document.querySelector('[data-fold=lgStmt]');if(sc&&sc.scrollIntoView)sc.scrollIntoView();return}
   if(a==='dtfold'){V.fold.lgDT=true;render(true);var dc=document.querySelector('[data-fold=lgDT]');if(dc&&dc.scrollIntoView)dc.scrollIntoView();return}
   if(a==='findopen'){V.fndOpen=true;render(true);setTimeout(function(){var e=$('fnd');if(e)e.focus()},50);return}
