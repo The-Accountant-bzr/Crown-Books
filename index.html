@@ -97,7 +97,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tnet{margin-top:10px;padding:10px 12px;background:var(--bg);border-radius:12px;display:flex;justify-content:space-between;font-size:14px;color:var(--mute)}.tnet b{font-size:16px}
 .dtop button{flex:none;border:0;background:var(--bg);color:var(--bad);font-size:13px;font-weight:600;padding:9px 14px;min-height:36px;border-radius:999px}
 .dgrid{display:grid;gap:6px}
-.dgrid.g4{grid-template-columns:1.3fr 1.2fr 1fr .9fr}.dgrid.g5{grid-template-columns:1.15fr 1.05fr .9fr .85fr .95fr}.dgrid.g2{grid-template-columns:1fr 1fr}
+.dgrid.g4{grid-template-columns:1.3fr 1.2fr 1fr .9fr}.dgrid.g5{grid-template-columns:1.15fr 1.05fr .9fr .85fr .95fr}.dgrid.g2{grid-template-columns:1fr 1fr}.dgrid.g3{grid-template-columns:1.2fr 1.2fr 1fr}
 .dgrid label{font-size:10px;color:var(--mute);display:block;margin:0 0 2px 2px}
 .dgrid input,.dgrid select{width:100%;min-width:0;font-size:15px;padding:8px 6px;border-radius:10px}.dgrid select{-webkit-appearance:none;appearance:none;padding-right:16px;background:var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23888'/%3E%3C/svg%3E") no-repeat right 5px center}
 .res{margin-top:8px;font-size:13px;line-height:1.6}
@@ -712,7 +712,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-19.11';
+var APP_VERSION='2026-12-19.12';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1113,9 +1113,10 @@ function rowHtml(bi,b,P,L){
   if(k==='azblank'){h+='<div class="dgrid g2">'+fieldIn(bi,L,'name','Code',L.name)+sideSel+'</div><div class="mute" style="margin-top:6px">AZ line with no volume: the app fills it with the total of the sale lines.</div>'}
   else{
     var mulLine=b.type==='mul'&&k==='line';
-    h+=(L.refName?'<div class="mute" style="margin-bottom:4px">Posts to <b>'+esc(L.name)+'</b>. The name <b>'+esc(L.refName)+'</b> is shown in the narration.</div>':'')+'<div class="dgrid '+(mulLine?'g5':'g4')+'">'+fieldIn(bi,L,'name','Code',L.name)+fieldIn(bi,L,'vol',b.type==='div'?'Vol (INR)':'Volume',L.vol,'number')+fieldIn(bi,L,'rate','Rate',L.rate,'number')+sideSel;
+    h+=(L.refName?'<div class="mute" style="margin-bottom:4px">Posts to <b>'+esc(L.name)+'</b>. The name <b>'+esc(L.refName)+'</b> is shown in the narration.</div>':'')+'<div class="dgrid '+(k==='aman'?'g3':mulLine?'g5':'g4')+'">'+fieldIn(bi,L,'name','Code',L.name)+fieldIn(bi,L,'vol',b.type==='div'?'Vol (INR)':'Volume',L.vol,'number')+fieldIn(bi,L,'rate','Rate',L.rate,'number')+(k==='aman'?'':sideSel);
     if(mulLine)h+=selIn(bi,L,'cur','Cur',L.cur||'',[['','?'],['AED','AED'],['DT','DT']]);
-    h+='</div>'
+    h+='</div>';
+    if(k==='aman')h+='<div class="mute" style="margin-top:4px">Read from the words: AED <b>'+(L.side==='B'?'purchase':'sale')+'</b> with Aman.</div>';
   }
   if(b.type==='mul'&&k==='line'&&L.cur==='DT'&&!isAmanLine){if(L.rate>0&&(L.rate<10||L.rate>=50))h+='<div class="mute" style="margin-top:4px">Settled in <b>'+(L.rate<10?'AED':'INR')+'</b> (read from the rate)</div>';else h+='<div class="dgrid g2" style="margin-top:6px">'+selIn(bi,L,'settle','Settled in',L.settle,[['INR','INR'],['AED','AED']])+'<div></div></div>'}
   if(L.flags.indexOf('slash')>=0)h+='<label class="mute"><input type="checkbox" data-b="'+bi+'" data-r="'+L.row+'" data-f="okRate"'+(L.okRate?' checked':'')+'> The rate is right</label>';
