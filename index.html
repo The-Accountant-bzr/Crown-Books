@@ -162,6 +162,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px 0}
 .pic .sheet td:first-child,.pic .sheet th:first-child{padding-left:10px}.pic .sheet td:last-child,.pic .sheet th:last-child{padding-right:10px}
 .pic .tbal{margin:0;width:100%}.pic .tbal td{padding:7px 10px}.pic .tbal tr.gh td{background:var(--bg);font-size:11px;letter-spacing:.06em;text-transform:uppercase;font-weight:700}.pic .tbal.tend{border-top:2px solid var(--ink)}.pic .tbal.tend td{font-weight:800;font-size:15px}.pic .tnet{padding:6px 14px 12px;font-size:14px}
 .pic tr.pend td{font-style:italic;background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(127,127,127,.07) 6px 12px)}.pic tr.pend td.dd{color:var(--mute)}.pic tr.pendh td{background:var(--bg);font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;font-weight:700;color:var(--mute);border-top:2px dashed var(--line)}
+.pic .sheet .sr{width:22px;text-align:center;color:var(--mute);font-size:11.5px;padding-left:4px;padding-right:2px}
 .pic .act{margin-top:3px}.pic .act button{padding:2px 8px 2px 0}
 .pic .note{font-size:11.5px;color:var(--mute);padding:8px 14px 10px}
 @media(prefers-color-scheme:dark){.pic tr.opn td{background:rgba(240,185,85,.14)}.pic .bar{background:#2a4fb8}.pic tr.cls td{border-top-color:var(--mute);background:var(--card)}.pic .sheet th{background:#141a20}}
@@ -757,7 +758,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-19.16';
+var APP_VERSION='2026-12-19.17';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -868,18 +869,18 @@ function rowAct(h){return h?' <span class="act">'+h+'</span>':''}
 function aedSheet(day,dt){
   var d=dt||V.date,run=day.open;
   var h='<div class="pic">'+picHead('CASH BOOK · AED','AED cash book','Date: '+fd(d),[['Opening cash',money2(day.open,'AED')],['Closing cash',money2(day.close,'AED'),day.close<0?'oo':'ii']])
-   +'<div class="scroll"><table class="sheet"><tr><th>Narration</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Cash</th></tr>'
-   +'<tr class="opn"><td colspan="3"><b>Opening cash</b></td><td class="n"><b>'+money2(day.open,'AED')+'</b></td></tr>';
-  if(!day.rows.length)h+='<tr><td colspan="4" class="mute">No entries for '+esc(fd(d))+' yet.</td></tr>';
+   +'<div class="scroll"><table class="sheet"><tr><th class="sr">#</th><th>Narration</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Cash</th></tr>'
+   +'<tr class="opn"><td colspan="4"><b>Opening cash</b></td><td class="n"><b>'+money2(day.open,'AED')+'</b></td></tr>';
+  if(!day.rows.length)h+='<tr><td colspan="5" class="mute">No entries for '+esc(fd(d))+' yet.</td></tr>';
   day.rows.forEach(function(m,i){
     run=r2(run+(m.dir==='in'?m.qty:-m.qty));
     var b=S.blocks.filter(function(x){return x.id===m.grp})[0],cash=b&&b.type==='aedcash',code,narr;
     if(cash){var p=S.post.filter(function(x){return x.grp===m.grp})[0]||{};code=p.acct;narr=p.narr}else{code=findAcct(S,m.name)||m.name||'—';narr=m.narr}
-    h+='<tr class="'+(cash?'':'deal')+'"><td><b>'+esc(code)+'</b>'+(cash?'':'<span class="tag">DEAL</span>')+'<br><span class="mute">'+esc(narr||'')+'</span>'+rowAct(cash?cashBtns(m.grp):(m.grp?delBtn(m.grp):''))+'</td>'
+    h+='<tr class="'+(cash?'':'deal')+'"><td class="sr">'+(i+1)+'</td><td><b>'+esc(code)+'</b>'+(cash?'':'<span class="tag">DEAL</span>')+'<br><span class="mute">'+esc(narr||'')+'</span>'+rowAct(cash?cashBtns(m.grp):(m.grp?delBtn(m.grp):''))+'</td>'
       +'<td class="n oo">'+(m.dir==='out'?money2(m.qty,'AED'):'')+'</td><td class="n ii">'+(m.dir==='in'?money2(m.qty,'AED'):'')+'</td><td class="n'+(run<0?' oo':'')+'">'+money2(run,'AED')+'</td></tr>';
-    if(cash&&V.ed&&V.ed.k==='aed'&&V.ed.gid===m.grp)h+=edAedPanel(m.grp).replace('colspan="5"','colspan="4"')
+    if(cash&&V.ed&&V.ed.k==='aed'&&V.ed.gid===m.grp)h+=edAedPanel(m.grp)
   });
-  h+='<tr class="cls"><td>Closing cash</td><td class="n oo">'+money2(day.tout,'AED')+'</td><td class="n ii">'+money2(day.tin,'AED')+'</td><td class="n'+(day.close<0?' oo':'')+'">'+money2(day.close,'AED')+'</td></tr></table></div></div>';
+  h+='<tr class="cls"><td colspan="2">Closing cash</td><td class="n oo">'+money2(day.tout,'AED')+'</td><td class="n ii">'+money2(day.tin,'AED')+'</td><td class="n'+(day.close<0?' oo':'')+'">'+money2(day.close,'AED')+'</td></tr></table></div></div>';
   if(day.rows.some(function(m){var b=S.blocks.filter(function(x){return x.id===m.grp})[0];return !(b&&b.type==='aedcash')}))h+='<div class="mute" style="margin-top:6px">Shaded rows come from posted deals. Correct their lines in the Deals tab or the Day view.</div>';
   return h
 }
@@ -964,13 +965,13 @@ function inrSheet(day,dt){
   var d=dt||V.date;
   if(!day.rows.length)return'<div class="mute">No INR entries for '+esc(fd(d))+' yet.</div>';
   var h='<div class="pic">'+picHead('CASH BOOK · INR','INR cash book','Date: '+fd(d),[['Total OUT',money2(day.out,'INR'),'oo'],['Total IN',money2(day.inn,'INR'),'ii']])
-   +'<div class="scroll"><table class="sheet"><tr><th>Account · narration</th><th class="n">OUT</th><th class="n">IN</th></tr>',seen={};
+   +'<div class="scroll"><table class="sheet"><tr><th class="sr">#</th><th>Account · narration</th><th class="n">OUT</th><th class="n">IN</th></tr>',seen={},sn=0;
   day.rows.forEach(function(p,i){
-    var first=!seen[p.grp];seen[p.grp]=1;
-    h+='<tr><td><b>'+esc(p.acct)+'</b><br><span class="mute">'+esc(p.narr||'')+'</span>'+rowAct(first?cashBtns(p.grp):'')+'</td><td class="n oo">'+(p.dir==='out'?money2(p.amt,'INR'):'')+'</td><td class="n ii">'+(p.dir==='in'?money2(p.amt,'INR'):'')+'</td></tr>';
-    if(first&&V.ed&&V.ed.k==='inr'&&V.ed.gid===p.grp)h+=edInrPanel(p.grp).replace('colspan="5"','colspan="3"')
+    var first=!seen[p.grp];seen[p.grp]=1;if(first)sn++;
+    h+='<tr><td class="sr">'+(first?sn:'')+'</td><td><b>'+esc(p.acct)+'</b><br><span class="mute">'+esc(p.narr||'')+'</span>'+rowAct(first?cashBtns(p.grp):'')+'</td><td class="n oo">'+(p.dir==='out'?money2(p.amt,'INR'):'')+'</td><td class="n ii">'+(p.dir==='in'?money2(p.amt,'INR'):'')+'</td></tr>';
+    if(first&&V.ed&&V.ed.k==='inr'&&V.ed.gid===p.grp)h+=edInrPanel(p.grp).replace('colspan="5"','colspan="4"')
   });
-  h+='<tr class="cls"><td>Total</td><td class="n oo">'+money2(day.out,'INR')+'</td><td class="n ii">'+money2(day.inn,'INR')+'</td></tr></table></div></div>'
+  h+='<tr class="cls"><td colspan="2">Total</td><td class="n oo">'+money2(day.out,'INR')+'</td><td class="n ii">'+money2(day.inn,'INR')+'</td></tr></table></div></div>'
    +(Math.abs(day.out-day.inn)<0.005?'<div class="flag okf">OUT and IN are equal. This sheet balances.</div>':'<div class="flag bad">OUT and IN are not equal. Difference '+money2(Math.abs(day.out-day.inn),'INR')+'. Check the entries.</div>');
   return h
 }
