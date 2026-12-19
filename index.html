@@ -261,7 +261,7 @@ function parseLine(raw){
   var L={raw:raw.trim(),kind:'bad',name:'',via:null,rtl:false,vol:null,rate:null,op:null,letter:null,flags:[],side:null,cur:null,settle:'INR',inr:null,other:'',seg:0,row:0};
   var m=s.match(/^az\s*[-–:.]?\s*([\d,]+(?:\.\d+)?)\s*inr\s*(rcvd|received|rec|paid)\b/i);
   if(m){L.kind='inr';L.vol=numTok(m[1]).v;L.dirw=/paid/i.test(m[2])?'paid':'rcvd';return L}
-  m=s.match(/^(.+?)\s+(?:crown\s+)?aed\s+(sale|sell|sold|purchase|buy|bought)\s+([\d,]+(?:\.\d+)?)\s*([a-z]*)\s*@\s*([\d][\d,./]*)/i);
+  m=s.match(/^(.+?)\s+(?:crown\s+aed|crown|aed)\s+(sale|sell|sold|purchase|buy|bought)\s+([\d,]+(?:\.\d+)?)\s*([a-z]*)\s*@\s*([\d][\d,./]*)/i);
   if(m){
     L.kind='aman';L.name=normCode(m[1]);L.op='mul';L.cur='AED';
     L.vol=numTok(m[3]).v;var rt=numTok(m[5]);L.rate=rt.v;if(rt.flag)L.flags.push('slash');
@@ -712,7 +712,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-19.10';
+var APP_VERSION='2026-12-19.11';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
