@@ -711,7 +711,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-19.8';
+var APP_VERSION='2026-12-19.9';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1006,7 +1006,7 @@ function edInrChips(b,i){
   if(L.kind!=='line'||L.op!=='mul'||L.name==='AZ'||L.via==='AZ')return'';
   var li=i;
   var o=(b.opts||[])[li]||{},cur=V.edInr!=null?V.edInr:(o.inr||'');
-  return'<div class="chips" style="margin-top:6px"><span class="mute">Is the INR paid?</span>'+[['pending','Not paid yet'],['az','Through AZ'],['other','Another account']].map(function(x){return'<button type="button" class="chip'+(cur===x[0]?' on':'')+'" data-act="edinr" data-v="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>'
+  return'<div class="chips" style="margin-top:6px"><span class="mute">Is the INR paid?</span>'+[['pending','Not paid yet'],['az','Through AZ']].map(function(x){return'<button type="button" class="chip'+(cur===x[0]?' on':'')+'" data-act="edinr" data-v="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>'
    +(cur==='other'?'<input id="edOth" type="text" autocapitalize="characters" autocomplete="off" placeholder="Account code" value="'+esc(V.edOth!=null?V.edOth:(o.other||''))+'" style="margin-top:6px">':'')
 }
 function edLinePanel(b,i){
@@ -1063,7 +1063,7 @@ function edSave(){
   var S2=JSON.parse(exportJSON(S));delGroup(S2,E.gid);
   var P=planBlock(S2,nb);
   if(P.errors.length)return edFail(P.errors.map(function(e){return e.m}).join(' '));
-  if(P.need.length)return edFail('Choose whether the INR is paid for this line (Not paid yet, Through AZ or Another account).');
+  if(P.need.length)return edFail('Choose whether the INR is paid for this line (Not paid yet, or Through AZ).');
   edSnap();var at=b.at,sum=b.sum;
   delGroup(S,E.gid);var ng=commitPlan(S,nb,P,{sum:sum});
   var nbk=S.blocks.filter(function(x){return x.id===ng})[0];if(nbk)nbk.at=at;
@@ -1121,7 +1121,7 @@ function rowHtml(bi,b,P,L){
   if(posts.length)h+='<div class="res">'+posts.map(function(p){return esc(p.acct)+' '+p.cur+' <b class="'+(p.dir==='out'?'oo':'ii')+'">'+(p.dir==='out'?'OUT':'IN')+' '+money2(p.amt,p.cur)+'</b>'}).join(' &nbsp;·&nbsp; ')+'</div>';
   if(P.need.indexOf(L.row)>=0||L.inr){
     h+='<div class="chips"><span class="mute">Is the INR paid?</span>'
-     +[['pending','Not paid yet'],['az','Through AZ'],['other','Another account']].map(function(o){return'<button type="button" class="chip'+(L.inr===o[0]?' on':'')+(L.via==='AZ'&&o[0]==='az'?' hint':'')+'" data-act="inr" data-b="'+bi+'" data-r="'+L.row+'" data-v="'+o[0]+'">'+o[1]+'</button>'}).join('')+'</div>';
+     +[['pending','Not paid yet'],['az','Through AZ']].map(function(o){return'<button type="button" class="chip'+(L.inr===o[0]?' on':'')+(L.via==='AZ'&&o[0]==='az'?' hint':'')+'" data-act="inr" data-b="'+bi+'" data-r="'+L.row+'" data-v="'+o[0]+'">'+o[1]+'</button>'}).join('')+'</div>';
     if(L.inr==='other')h+=acctField('oth'+bi+'_'+L.row,'INR',L.other,'other',' data-b="'+bi+'" data-r="'+L.row+'"')
   }
   h+=rowMsgs(P,L)+'</div>';
