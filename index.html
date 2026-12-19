@@ -64,6 +64,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .boxes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
 .box{background:var(--card);box-shadow:var(--sh);border:0;border-top:3px solid var(--line);border-radius:16px;padding:11px 12px;text-align:left;color:var(--ink)}
 .box.oo{border-top-color:var(--out)}.box.ii{border-top-color:var(--in)}.box.nil{border-top-color:var(--mute)}
+.azbig{font-size:24px;font-weight:800;margin:6px 2px 2px;font-variant-numeric:tabular-nums}
 .nil{color:var(--mute);font-weight:600;letter-spacing:.04em}
 .box label{font-size:11px;color:var(--mute);display:block;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px}.box b{font-size:19px;display:block;font-variant-numeric:tabular-nums}.box small{font-size:12px;color:var(--mute)}
 .bnav{position:fixed;left:0;right:0;bottom:0;background:var(--card);box-shadow:0 -4px 18px rgba(20,30,60,.08);display:flex;gap:2px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:6}
@@ -710,7 +711,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-19.7';
+var APP_VERSION='2026-12-19.8';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1252,6 +1253,22 @@ function nilTxt(){return'<span class="nil">NIL</span>'}
 function posTxt(n,c){return Math.abs(n)<0.005?nilTxt():n<0?'<span class="oo">OUT '+money(-n,c)+'</span>':'<span class="ii">IN '+money(n,c)+'</span>'}
 function tone(n){return Math.abs(n)<0.005?'nil':n<0?'oo':'ii'}
 function oiTxt(b,c){return Math.abs(b)<0.005?nilTxt():b<0?'<span class="oo">OUT '+money(-b,c)+'</span>':'<span class="ii">IN '+money(b,c)+'</span>'}
+function azPend(){
+  var rec=[],pay=[];
+  Object.keys(S.accounts).forEach(function(k){var a=S.accounts[k];if(a.type!=='customer'||a.cur.indexOf('INR')<0)return;var b=bal(S,k,'INR');if(b<=-0.005)rec.push([k,-b]);else if(b>=0.005)pay.push([k,b])});
+  function sm(l){return r2(l.reduce(function(a,r){return a+r[1]},0))}
+  var tr=sm(rec),tp=sm(pay),az=bal(S,'AZ','INR'),withP=r2(az-tr+tp),mode=V.azp||'alone';
+  function chip(v,l){return'<button type="button" class="chip'+(mode===v?' on':'')+'" data-act="azp" data-v="'+v+'">'+l+'</button>'}
+  function rows(l,cls){return l.sort(function(x,y){return y[1]-x[1]}).map(function(r){return'<tr class="tap" data-act="openacct" data-v="'+esc(r[0])+'"><td class="tl"><span>'+esc(r[0])+'</span></td><td class="n '+cls+'">'+money2(r[1],'INR')+'</td></tr>'}).join('')}
+  var h='<div class="chips">'+chip('alone','AZ ledger alone')+chip('with','With pendings')+'</div>';
+  h+='<div class="azbig">'+(mode==='alone'?oiTxt(az,'INR'):oiTxt(withP,'INR'))+'</div><div class="mute" style="margin-bottom:8px">'+(mode==='alone'?'This is what Aman should tell you. Only INR that really moved.':'AZ after every pending below is settled.')+'</div>';
+  if(!rec.length&&!pay.length)return h+'<div class="mute">No pendings. Every customer INR ledger is clear.</div>';
+  h+='<div class="scroll"><table class="tbal one">';
+  if(rec.length)h+='<tr class="gh oo"><td>AZ yet to receive <small>('+rec.length+')</small></td><td class="n">'+money2(tr,'INR')+'</td></tr>'+rows(rec,'oo');
+  if(pay.length)h+='<tr class="gh ii"><td>AZ yet to pay <small>('+pay.length+')</small></td><td class="n">'+money2(tp,'INR')+'</td></tr>'+rows(pay,'ii');
+  h+='</table></div><table class="tbal tend"><tr><td>AZ ledger now</td><td class="n">'+oiTxt(az,'INR')+'</td></tr><tr><td>Yet to receive</td><td class="n oo">'+money2(tr,'INR')+'</td></tr><tr><td>Yet to pay</td><td class="n ii">'+money2(tp,'INR')+'</td></tr><tr><td><b>With pendings</b></td><td class="n"><b>'+oiTxt(withP,'INR')+'</b></td></tr></table>';
+  return h
+}
 function renderLedger(){
   var aedP=stockPos(S,'AED'),dtP=stockPos(S,'DT'),amB=bal(S,'AMAN','AED'),azB=bal(S,'AZ','INR');
   function stk(n,c){return Math.abs(n)<0.005?nilTxt():'<span class="'+(n<0?'oo':'ii')+'">'+money(n,c)+'</span>'}
@@ -1281,6 +1298,7 @@ function renderLedger(){
     h+=card('lgStmt',esc(code)+' · '+esc(a.type)+(a.rtl?' · retail':''),sh,true)
   }
   h+=(V.fndOpen?card('lgEntry','Find an entry',fndChips()+'<input type="text" id="fnd" autocomplete="off" placeholder="Amount, name, narration or date" value="'+esc(V.fndQ||'')+'"><div class="mute" style="margin:6px 2px">Pick a book, then type an amount (like 250.58), an account code, a word from the narration, or a date (like 15-Dec). Tap a result to open that day.</div><div id="fndRes">'+findHtml(V.fndQ||'')+'</div><button class="btn sec" style="margin-top:10px" data-act="findclose">Close</button>',true):'<button class="btn sec" style="margin:12px 0;background:var(--card);box-shadow:var(--sh);color:var(--acc);font-weight:700" data-act="findopen">Find an entry</button>');
+  h+=card('lgPend','AZ pendings',azPend(),true);
   h+=card('lgBal','Trial balance',balList(),true);
   h+=card('lgDT','USDT ledger (DT)',dtLedger(),false);
   h+=card('lgBatch','Stock batches (oldest first)',batchList(),false);
@@ -1765,6 +1783,7 @@ document.addEventListener('click',function(e){
   if(a==='editcash'){editCash(v);return}
   if(a==='editln'){if(e.target.closest&&e.target.closest('.rv'))return;edOpen('ln',v,t.getAttribute('data-i'),t.getAttribute('data-d'));return}
   if(a==='edinr'){var oe=$('edLn');V.edLnVal=oe?oe.value:null;V.edInr=v;render(true);if(V.edLnVal!=null&&$('edLn'))$('edLn').value=V.edLnVal;return}
+  if(a==='azp'){V.azp=v;render(true);return}
   if(a==='edsave'){edSave();return}
   if(a==='edcancel'){V.ed=null;V.edDel=false;V.edMsg='';render(true);return}
   if(a==='eddel'){edDelete();return}
