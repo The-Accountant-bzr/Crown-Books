@@ -265,7 +265,7 @@ function parseLine(raw){
   if(m){
     L.kind='aman';L.name=normCode(m[1]);L.op='mul';L.cur='AED';
     L.vol=numTok(m[3]).v;var rt=numTok(m[5]);L.rate=rt.v;if(rt.flag)L.flags.push('slash');
-    if(m[4])L.flags.push('suffix:'+m[4]);
+    if(/^k$/i.test(m[4])){L.kvol=L.vol;L.vol=L.vol*10;L.flags.push('k10')}else if(m[4])L.flags.push('suffix:'+m[4]);
     L.side=/^(sale|sell|sold)$/i.test(m[2])?'S':'B';return L
   }
   m=s.match(/^(?:az\s*[.\-:]\s*)?(dt|crown)\s*[-–:]?\s*([\d,]+(?:\.\d+)?)?\s*(?:\(\s*([\d,]+(?:\.\d+)?)\s*\)\s*)?(?:[@x*×✖÷➗]\s*)?(.*)$/i);
@@ -372,7 +372,7 @@ function planBlock(S,b){
   b.lines.forEach(function(L){
     if(L.kind==='bad')err('Cannot read this line. Fix the text and read the message again: '+L.raw,L);
     if(L.flags.indexOf('slash')>=0&&!L.okRate)warn('The rate has a slash. It was read as '+L.rate+'. Check it, then tick "rate is right".',L);
-    L.flags.forEach(function(f){if(f.indexOf('suffix:')===0)err('The volume has "'+f.slice(7)+'" after it. Type the full number.',L);if(f==='wordside')P.info.push('The line says "aed '+(L.sideWord==='S'?'sale':'purchase')+'" but is marked '+String(L.letter).toUpperCase()+'. Read as '+(L.sideWord==='S'?'a sale (Crown sells)':'a purchase (Crown buys)')+'.');if(f==='tail')err('Extra numbers after the rate. The line may be broken. Fix the text.',L)})
+    L.flags.forEach(function(f){if(f==='k10')P.info.push('The boss wrote '+L.kvol+'k. Read as '+money(L.vol,'AED')+' AED (his rule: 100k = 1,000).');if(f.indexOf('suffix:')===0)err('The volume has "'+f.slice(7)+'" after it. Type the full number.',L);if(f==='wordside')P.info.push('The line says "aed '+(L.sideWord==='S'?'sale':'purchase')+'" but is marked '+String(L.letter).toUpperCase()+'. Read as '+(L.sideWord==='S'?'a sale (Crown sells)':'a purchase (Crown buys)')+'.');if(f==='tail')err('Extra numbers after the rate. The line may be broken. Fix the text.',L)})
   });
   if(b.type!=='div'&&b.type!=='mul')return fin();
   var lines=b.lines.filter(function(L){return L.kind==='line'||L.kind==='azblank'||L.kind==='aman'});
@@ -462,6 +462,7 @@ function planBlock(S,b){
         post('AMAN','AED',L.side==='S'?'in':'out',L.vol,'AED '+(L.side==='S'?'sold to':'bought from')+' Aman @ '+L.rate,L);
         post('AZ','INR',L.side==='S'?'out':'in',amt,'INR for AED '+money(L.vol,'AED')+' @ '+L.rate,L);
         var il=infoLine[0];
+        if(il&&Math.abs(il.vol-amt)>1&&Math.abs(il.vol*10-amt)<=1){P.info.push('The AZ line says '+money(il.vol,'INR')+'. A zero is missing: read as '+money(amt,'INR')+' ('+money(L.vol,'AED')+' × '+L.rate+').');il.vol=r2(il.vol*10)}
         if(il&&Math.abs(il.vol-amt)>1)err('The AZ line says '+money(il.vol,'INR')+' but '+money(L.vol,'AED')+' × '+L.rate+' = '+money(amt,'INR')+'.',il);
         if(!il)warn('No "inr rcvd" line. AZ is posted at '+money(amt,'INR')+'.',L);
       } else if(rr){
@@ -711,7 +712,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-19.9';
+var APP_VERSION='2026-12-19.10';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:{},unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
