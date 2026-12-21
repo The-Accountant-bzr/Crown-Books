@@ -334,7 +334,7 @@ function parseLine(raw){
   }
   if(L.refName&&/^rtl\b/i.test(L.refName))L.rtl=true;
   name=name.replace(/\s*([-.])\s*/g,'$1');
-  rest=rest.replace(/\(\s*([\d,]+(?:\.\d+)?)\s*(?:aed\s*)?(?:sale|sell|sold|purchase|buy|bought)?\s*@\s*([\d,]+(?:\.\d+)?)\s*\)/i,function(_,a,r){L.ref={amt:numTok(a).v,rate:numTok(r).v};return' '});
+  rest=rest.replace(/\(\s*(?:([\d,]+(?:\.\d+)?)\s*)?(?:aed\s*)?(?:sale|sell|sold|purchase|buy|bought)?\s*(?:([\d,]+(?:\.\d+)?)\s*)?@\s*([\d,]+(?:\.\d+)?)\s*\)/i,function(w,a1,a2,r){var a=a1||a2;if(!a)return w;L.ref={amt:numTok(a).v,rate:numTok(r).v};return' '});
   rest=rest.replace(/\b(?:aed|usdt|dt)\s+(sale|sell|sold|purchase|buy|bought)\b/ig,function(_,w){L.sideWord=/^(sale|sell|sold)$/i.test(w)?'S':'B';return' '}).replace(/[-–]{2,}/g,'-');
   if(L.via&&/^[-–:.\s]*$/.test(rest)){L.kind='azblank';L.name=normCode(name);L.side='B';return L}
   m=L.via?rest.match(/^[-–:.\s]*([\d,]+(?:\.\d+)?)\s*(?:[-–:.\s]*([vp]))?[-–:.\s]*$/i):null;
@@ -567,7 +567,7 @@ function planBlock(S,b){
   }
   function infoCheck(L){}
   function inrLeg(L,dir,amt,narr){
-    if(L.inr==='pending')post(L.name,'INR',dir,amt,narr,L);
+    if(L.inr==='pending')post(L.via==='AZ'&&L.refName?L.refName:L.name,'INR',dir,amt,narr,L);
     else if(L.inr==='az')post('AZ','INR',dir,amt,narr+((L.refName||L.name)?' ('+(L.refName||L.name)+')':''),L);
     else if(L.inr==='other'){if(!L.other)err('Choose the other account.',L);else post(L.other,'INR',dir,amt,narr+((L.refName||L.name)?' ('+(L.refName||L.name)+')':''),L)}
   }
@@ -758,7 +758,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-19.17';
+var APP_VERSION='2026-12-21.1';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1167,7 +1167,7 @@ function rowHtml(bi,b,P,L){
   if(k==='azblank'){h+='<div class="dgrid g2">'+fieldIn(bi,L,'name','Code',L.name)+sideSel+'</div><div class="mute" style="margin-top:6px">AZ line with no volume: the app fills it with the total of the sale lines.</div>'}
   else{
     var mulLine=b.type==='mul'&&k==='line';
-    h+=(L.refName?'<div class="mute" style="margin-bottom:4px">Posts to <b>'+esc(L.name)+'</b>. The name <b>'+esc(L.refName)+'</b> is shown in the narration.</div>':'')+'<div class="dgrid '+(k==='aman'?'g3':mulLine?'g5':'g4')+'">'+fieldIn(bi,L,'name','Code',L.name)+fieldIn(bi,L,'vol',b.type==='div'?'Vol (INR)':'Volume',L.vol,'number')+fieldIn(bi,L,'rate','Rate',L.rate,'number')+(k==='aman'?'':sideSel);
+    h+=(L.refName?'<div class="mute" style="margin-bottom:4px">'+(L.via==='AZ'&&L.inr==='pending'?'Not paid yet: the INR goes on <b>'+esc(L.refName.toUpperCase())+'</b>\'s own INR ledger and shows under AZ pendings.':'Posts to <b>'+esc(L.name)+'</b>. The name <b>'+esc(L.refName)+'</b> is shown in the narration.')+'</div>':'')+'<div class="dgrid '+(k==='aman'?'g3':mulLine?'g5':'g4')+'">'+fieldIn(bi,L,'name','Code',L.name)+fieldIn(bi,L,'vol',b.type==='div'?'Vol (INR)':'Volume',L.vol,'number')+fieldIn(bi,L,'rate','Rate',L.rate,'number')+(k==='aman'?'':sideSel);
     if(mulLine)h+=selIn(bi,L,'cur','Cur',L.cur||'',[['','?'],['AED','AED'],['DT','DT']]);
     h+='</div>';
     if(k==='aman')h+='<div class="mute" style="margin-top:4px">Read from the words: AED <b>'+(L.side==='B'?'purchase':'sale')+'</b> with Aman.</div>';
