@@ -758,7 +758,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-21.2';
+var APP_VERSION='2026-12-21.3';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1310,10 +1310,23 @@ function posTxt(n,c){return Math.abs(n)<0.005?nilTxt():n<0?'<span class="oo">OUT
 function tone(n){return Math.abs(n)<0.005?'nil':n<0?'oo':'ii'}
 function oiTxt(b,c){return Math.abs(b)<0.005?nilTxt():b<0?'<span class="oo">OUT '+money(-b,c)+'</span>':'<span class="ii">IN '+money(b,c)+'</span>'}
 function pendLists(){
-  var rec=[],pay=[];
-  Object.keys(S.accounts).forEach(function(k){var a=S.accounts[k];if(a.type!=='customer'||a.cur.indexOf('INR')<0)return;var b=bal(S,k,'INR');if(b<=-0.005)rec.push([k,-b]);else if(b>=0.005)pay.push([k,b])});
-  rec.sort(function(x,y){return y[1]-x[1]});pay.sort(function(x,y){return y[1]-x[1]});
-  return{rec:rec,pay:pay}
+  /* what is still pending on each customer INR ledger, kept per posting (oldest settled first), so each pending shows its posted date */
+  var items=[];
+  Object.keys(S.accounts).forEach(function(k){
+    var a=S.accounts[k];if(a.type!=='customer'||a.cur.indexOf('INR')<0)return;
+    var ev=[],ob=(a.open&&a.open.INR)||0;
+    if(Math.abs(ob)>=0.005)ev.push({date:'',id:-1,dir:ob>0?'in':'out',amt:Math.abs(ob),narr:'Opening balance'});
+    S.post.filter(function(p){return p.acct===k&&p.cur==='INR'}).sort(byDateId).forEach(function(p){ev.push({date:p.date,id:p.id,dir:p.dir,amt:p.amt,narr:p.narr||''})});
+    var open={in:[],out:[]};
+    ev.forEach(function(e){
+      var rem=e.amt,opp=open[e.dir==='in'?'out':'in'];
+      while(rem>0.004&&opp.length){var o=opp[0],t=Math.min(o.left,rem);o.left=r2(o.left-t);rem=r2(rem-t);if(o.left<0.005)opp.shift()}
+      if(rem>0.004)open[e.dir].push({acct:k,date:e.date,narr:e.narr,dir:e.dir,left:rem,full:e.amt})
+    });
+    open.in.concat(open.out).forEach(function(o){if(o.left>=0.005)items.push(o)})
+  });
+  items.sort(function(x,y){return x.date<y.date?-1:x.date>y.date?1:x.acct<y.acct?-1:1});
+  return items
 }
 function renderLedger(){
   var aedP=stockPos(S,'AED'),dtP=stockPos(S,'DT'),amB=bal(S,'AMAN','AED'),azB=bal(S,'AZ','INR');
@@ -1337,7 +1350,7 @@ function renderLedger(){
     var azMode=code==='AZ'&&V.stmt.cur==='INR',withP=azMode&&V.azp==='with',pRows=[],closeB=st.close;
     if(azMode){
       sh+='<div class="chips"><button type="button" class="chip'+(withP?'':' on')+'" data-act="azp" data-v="alone">AZ ledger alone</button><button type="button" class="chip'+(withP?' on':'')+'" data-act="azp" data-v="with">Include pendings</button></div>';
-      if(withP){var pl=pendLists();pl.rec.forEach(function(r){pRows.push({acct:r[0],out:r[1],inn:0,note:'yet to receive'})});pl.pay.forEach(function(r){pRows.push({acct:r[0],out:0,inn:r[1],note:'yet to pay'})});
+      if(withP){pendLists().forEach(function(o){pRows.push({acct:o.acct,date:o.date,out:o.dir==='out'?o.left:0,inn:o.dir==='in'?o.left:0,note:(o.dir==='out'?'yet to receive':'yet to pay')+(o.left<o.full-0.005?' (part of '+money2(o.full,'INR')+')':''),narr:o.narr})});
         var rb=st.close;pRows.forEach(function(r){rb=r2(rb+r.inn-r.out);r.bal=rb;tO+=r.out;tI+=r.inn});closeB=rb}
     }
     var cc=V.stmt.cur,per=V.stmt.per==='all'?'All entries':rg[0]?('Period: '+fd(rg[0])+' to '+fd(rg[1])):'All entries';
@@ -1347,8 +1360,8 @@ function renderLedger(){
     st.rows.forEach(function(r,ri){sh+='<tr class="'+rowCls(r.date,ri)+'"><td class="dd">'+esc(fds(r.date))+'</td><td>'+esc(r.narr)+'</td><td class="n oo">'+(r.out?money2(r.out,cc):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,cc):'')+'</td><td class="n">'+signed(r.bal,cc)+'</td></tr>'});
     if(!st.rows.length&&!pRows.length)sh+='<tr><td colspan="5" class="mute">No entries in this period.</td></tr>';
     if(withP){if(!pRows.length)sh+='<tr class="pend"><td colspan="5" class="mute">No pendings. Every customer INR ledger is clear.</td></tr>';
-      else sh+='<tr class="pendh"><td colspan="5">Pendings (INR still on customer ledgers)</td></tr>';
-      pRows.forEach(function(r){sh+='<tr class="pend tap" data-act="openacct" data-v="'+esc(r.acct)+'"><td class="dd">pending</td><td>'+esc(r.acct)+' <span class="mute">'+r.note+'</span></td><td class="n oo">'+(r.out?money2(r.out,cc):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,cc):'')+'</td><td class="n">'+signed(r.bal,cc)+'</td></tr>'})}
+      else sh+='<tr class="pendh"><td colspan="5">Pendings, by the date they were posted</td></tr>';
+      pRows.forEach(function(r){sh+='<tr class="pend tap" data-act="openacct" data-v="'+esc(r.acct)+'"><td class="dd">'+(r.date?esc(fds(r.date)):'opening')+'</td><td><b>'+esc(r.acct)+'</b> <span class="mute">'+esc(r.note)+'</span>'+(r.narr?'<br><span class="mute">'+esc(r.narr)+'</span>':'')+'</td><td class="n oo">'+(r.out?money2(r.out,cc):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,cc):'')+'</td><td class="n">'+signed(r.bal,cc)+'</td></tr>'})}
     sh+='<tr class="cls"><td colspan="2">'+(withP?'With pendings':'Closing')+'</td><td class="n oo">'+(tO?money2(r2(tO),cc):'')+'</td><td class="n ii">'+(tI?money2(r2(tI),cc):'')+'</td><td class="n">'+signed(closeB,cc)+'</td></tr></table></div>'
      +'<div class="note">Balance: minus (−) = you owe us · plus (+) = we owe you</div></div>'
      +liveKey(st.rows.some(function(r){return !isClosed(r.date)}))+'<div class="flag '+(closeB<0?'bad':'okf')+' big"><b>'+esc(code)+' '+cc+(withP?' with pendings':'')+': '+esc(words(closeB,cc))+'</b></div>';
