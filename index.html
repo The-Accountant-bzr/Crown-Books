@@ -163,6 +163,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px 0}
 .pic .tbal{margin:0;width:100%}.pic .tbal td{padding:7px 10px}.pic .tbal tr.gh td{background:var(--bg);font-size:11px;letter-spacing:.06em;text-transform:uppercase;font-weight:700}.pic .tbal.tend{border-top:2px solid var(--ink)}.pic .tbal.tend td{font-weight:800;font-size:15px}.pic .tnet{padding:6px 14px 12px;font-size:14px}
 .pic tr.pend td{font-style:italic;background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(127,127,127,.07) 6px 12px)}.pic tr.pend td.dd{color:var(--mute)}.pic tr.pendh td{background:var(--bg);font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;font-weight:700;color:var(--mute);border-top:2px dashed var(--line)}
 .pic .sheet .sr{width:22px;text-align:center;color:var(--mute);font-size:11.5px;padding-left:4px;padding-right:2px}
+.pic .stmt td.nr{line-height:1.3;font-size:12.5px}.pic .stmt td.nr .nm{font-size:13px;font-weight:800;text-transform:capitalize}
 .pic .act{margin-top:3px}.pic .act button{padding:2px 8px 2px 0}
 .pic .note{font-size:11.5px;color:var(--mute);padding:8px 14px 10px}
 @media(prefers-color-scheme:dark){.pic tr.opn td{background:rgba(240,185,85,.14)}.pic .bar{background:#2a4fb8}.pic tr.cls td{border-top-color:var(--mute);background:var(--card)}.pic .sheet th{background:#141a20}}
@@ -194,8 +195,8 @@ details summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px 0}
 .pic .sheet th{padding-top:7px;padding-bottom:7px}
 .pic .sheet td:first-child,.pic .sheet th:first-child{padding-left:8px}.pic .sheet td:last-child,.pic .sheet th:last-child{padding-right:8px}
 .pic .sheet td.n,.pic .sheet th.n{font-size:12.5px;white-space:nowrap}
-.pic .stmt{table-layout:fixed;width:100%}.pic .stmt th:nth-child(1){width:15%}.pic .stmt th:nth-child(3),.pic .stmt th:nth-child(4),.pic .stmt th:nth-child(5){width:22%}
-.pic .stmt td,.pic .stmt th{overflow:hidden}.pic .stmt td:nth-child(2){word-break:break-word;min-width:0;overflow:visible}.pic .stmt td.n{font-size:12px;padding-left:1px;padding-right:2px}.pic .stmt th.n{font-size:10.5px;letter-spacing:.02em}.pic .stmt th{font-size:10.5px;letter-spacing:.03em}.pic .stmt td.dd{font-size:10.5px}
+.pic .stmt{table-layout:fixed;width:100%}.pic .stmt th:nth-child(2),.pic .stmt th:nth-child(3){width:18%}.pic .stmt th:nth-child(4){width:20%}
+.pic .stmt td,.pic .stmt th{overflow:hidden}.pic .stmt td.nr{word-break:break-word;overflow:visible}.pic .stmt td.nr .dl2{font-size:10.5px;color:var(--mute);margin-top:1px}.pic .stmt td.n{font-size:12px;padding-left:1px;padding-right:2px}.pic .stmt th.n{font-size:10.5px;letter-spacing:.02em}.pic .stmt th{font-size:10.5px;letter-spacing:.03em}.pic .stmt td.dd{font-size:10.5px}
 .pic .act button{padding:1px 6px 1px 0;font-size:12px}
 .pic tr.opn td{padding-top:7px;padding-bottom:7px}
 .pic tr.cls td{padding-top:9px;padding-bottom:9px;font-size:14px}
@@ -408,7 +409,7 @@ function planBlock(S,b){
     var a=S.accounts[code];
     if(a.cur.indexOf(cur)<0){err(code+' has no '+cur,L);return}
     if(L&&L.refName&&String(narr).toLowerCase().indexOf(L.refName.toLowerCase())<0)narr=narr+' · '+L.refName;
-    P.posts.push({acct:code,cur:cur,dir:dir,amt:r2(amt),narr:narr,date:date,row:L?L.row:-1})
+    P.posts.push({acct:code,cur:cur,dir:dir,amt:r2(amt),narr:narr,date:date,row:L?L.row:-1,ref:L&&L.refName?L.refName:undefined})
   }
   function nar(vol,op,rate){return money(vol,'AED')+' '+(op==='div'?'÷':'×')+' '+rate}
   if(b.err)err(b.err);
@@ -735,7 +736,7 @@ function statement(S,code,cur,from,to){
     if(to&&p.date>to)return;
     if(!out.length)out.open=r2(b);
     b=r2(b+d);
-    out.push({id:p.id,grp:p.grp,date:p.date,narr:p.narr,out:p.dir==='out'?p.amt:0,inn:p.dir==='in'?p.amt:0,bal:b})
+    out.push({id:p.id,grp:p.grp,date:p.date,narr:p.narr,ref:p.ref,out:p.dir==='out'?p.amt:0,inn:p.dir==='in'?p.amt:0,bal:b})
   });
   var openBal=out.length?out.open:r2(b);
   return{open:openBal,rows:out,close:r2(b)}
@@ -758,7 +759,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-21.3';
+var APP_VERSION='2026-12-23.1';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1328,6 +1329,16 @@ function pendLists(){
   items.sort(function(x,y){return x.date<y.date?-1:x.date>y.date?1:x.acct<y.acct?-1:1});
   return items
 }
+function narrHtml(narr,ref,posted){
+  /* name first in bold, then volume/rate and notes, then the deal's own date */
+  var s=String(narr||''),name=ref||'',when='';
+  s=s.replace(/\s*·\s*deal of\s+([0-9A-Za-z-]+)/i,function(w,d){when=d;return''});
+  var m=s.match(/\s\(([^()]+)\)\s*$/);if(m&&!name){name=m[1];s=s.slice(0,m.index)}
+  var parts=s.split(/\s*·\s*/).filter(function(x){return x});
+  if(name)parts=parts.filter(function(x){return x.toLowerCase()!==name.toLowerCase()});
+  else if(parts.length>1){var k=-1;parts.forEach(function(x,i){if(k<0&&i>0&&!/\d/.test(x)&&!/^changes/i.test(x))k=i});if(k>0){name=parts[k];parts.splice(k,1)}}
+  return(name?'<b class="nm">'+esc(name)+'</b> ':'')+'<span>'+esc(parts.join(' · ')).replace(/ ([×÷@]) /g,'\u00a0$1\u00a0')+'</span>'+'<div class="dl2">'+(posted?esc(fds(posted)):'')+(when?' · deal '+esc(when.slice(0,6)):'')+'</div>'
+}
 function renderLedger(){
   var aedP=stockPos(S,'AED'),dtP=stockPos(S,'DT'),amB=bal(S,'AMAN','AED'),azB=bal(S,'AZ','INR');
   function stk(n,c){return Math.abs(n)<0.005?nilTxt():'<span class="'+(n<0?'oo':'ii')+'">'+money(n,c)+'</span>'}
@@ -1355,14 +1366,14 @@ function renderLedger(){
     }
     var cc=V.stmt.cur,per=V.stmt.per==='all'?'All entries':rg[0]?('Period: '+fd(rg[0])+' to '+fd(rg[1])):'All entries';
     sh+='<div class="pic">'+picHead('STATEMENT OF ACCOUNT · '+cc,code,per+' · As of '+fd(todayDubai()),[['Opening balance',signed(st.open,cc)],['Closing balance',signed(st.close,cc)]])
-     +'<div class="scroll"><table class="sheet stmt"><tr><th>Date</th><th>Details</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr>';
-    sh+='<tr class="opn"><td colspan="4"><b>Opening balance</b></td><td class="n"><b>'+signed(st.open,cc)+'</b></td></tr>';
-    st.rows.forEach(function(r,ri){sh+='<tr class="'+rowCls(r.date,ri)+'"><td class="dd">'+esc(fds(r.date))+'</td><td>'+esc(r.narr)+'</td><td class="n oo">'+(r.out?money2(r.out,cc):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,cc):'')+'</td><td class="n">'+signed(r.bal,cc)+'</td></tr>'});
-    if(!st.rows.length&&!pRows.length)sh+='<tr><td colspan="5" class="mute">No entries in this period.</td></tr>';
-    if(withP){if(!pRows.length)sh+='<tr class="pend"><td colspan="5" class="mute">No pendings. Every customer INR ledger is clear.</td></tr>';
-      else sh+='<tr class="pendh"><td colspan="5">Pendings, by the date they were posted</td></tr>';
-      pRows.forEach(function(r){sh+='<tr class="pend tap" data-act="openacct" data-v="'+esc(r.acct)+'"><td class="dd">'+(r.date?esc(fds(r.date)):'opening')+'</td><td><b>'+esc(r.acct)+'</b> <span class="mute">'+esc(r.note)+'</span>'+(r.narr?'<br><span class="mute">'+esc(r.narr)+'</span>':'')+'</td><td class="n oo">'+(r.out?money2(r.out,cc):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,cc):'')+'</td><td class="n">'+signed(r.bal,cc)+'</td></tr>'})}
-    sh+='<tr class="cls"><td colspan="2">'+(withP?'With pendings':'Closing')+'</td><td class="n oo">'+(tO?money2(r2(tO),cc):'')+'</td><td class="n ii">'+(tI?money2(r2(tI),cc):'')+'</td><td class="n">'+signed(closeB,cc)+'</td></tr></table></div>'
+     +'<div class="scroll"><table class="sheet stmt"><tr><th>Date · details</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr>';
+    sh+='<tr class="opn"><td colspan="3"><b>Opening balance</b></td><td class="n"><b>'+signed(st.open,cc)+'</b></td></tr>';
+    st.rows.forEach(function(r,ri){sh+='<tr class="'+rowCls(r.date,ri)+'"><td class="nr">'+narrHtml(r.narr,r.ref,r.date)+'</td><td class="n oo">'+(r.out?money2(r.out,cc):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,cc):'')+'</td><td class="n">'+signed(r.bal,cc)+'</td></tr>'});
+    if(!st.rows.length&&!pRows.length)sh+='<tr><td colspan="4" class="mute">No entries in this period.</td></tr>';
+    if(withP){if(!pRows.length)sh+='<tr class="pend"><td colspan="4" class="mute">No pendings. Every customer INR ledger is clear.</td></tr>';
+      else sh+='<tr class="pendh"><td colspan="4">Pendings, by the date they were posted</td></tr>';
+      pRows.forEach(function(r){sh+='<tr class="pend tap" data-act="openacct" data-v="'+esc(r.acct)+'"><td class="nr"><b class="nm">'+esc(r.acct)+'</b> <span class="mute">'+esc(r.note)+'</span>'+(r.narr?'<br><span>'+esc(r.narr)+'</span>':'')+'<div class="dl2">'+(r.date?esc(fds(r.date)):'opening')+'</div></td><td class="n oo">'+(r.out?money2(r.out,cc):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,cc):'')+'</td><td class="n">'+signed(r.bal,cc)+'</td></tr>'})}
+    sh+='<tr class="cls"><td>'+(withP?'With pendings':'Closing')+'</td><td class="n oo">'+(tO?money2(r2(tO),cc):'')+'</td><td class="n ii">'+(tI?money2(r2(tI),cc):'')+'</td><td class="n">'+signed(closeB,cc)+'</td></tr></table></div>'
      +'<div class="note">Balance: minus (−) = you owe us · plus (+) = we owe you</div></div>'
      +liveKey(st.rows.some(function(r){return !isClosed(r.date)}))+'<div class="flag '+(closeB<0?'bad':'okf')+' big"><b>'+esc(code)+' '+cc+(withP?' with pendings':'')+': '+esc(words(closeB,cc))+'</b></div>';
     sh+='<button class="btn sec" data-act="stimg">Share statement image</button>';
