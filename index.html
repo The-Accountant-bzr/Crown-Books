@@ -246,7 +246,8 @@ function money(n,cur){
 function money2(n,cur){return r2(n).toLocaleString(cur==='INR'?'en-IN':'en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
 var MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function fd(s){if(!s)return'';var p=String(s).split('-');return p.length===3?(p[2]+'-'+MON[+p[1]-1]+'-'+p[0]):s}
-function todayDubai(){try{return new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Dubai'})}catch(e){var d=new Date();return d.getFullYear()+'-'+z2(d.getMonth()+1)+'-'+z2(d.getDate())}}
+var _tdC={t:0,v:''};function todayDubai(){var n=Date.now();if(n-_tdC.t<20000&&_tdC.v)return _tdC.v;_tdC.t=n;_tdC.v=todayDubai0();return _tdC.v}
+function todayDubai0(){try{return new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Dubai'})}catch(e){var d=new Date();return d.getFullYear()+'-'+z2(d.getMonth()+1)+'-'+z2(d.getDate())}}
 function validDate(s){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');if(!m)return false;var d=new Date(+m[1],+m[2]-1,+m[3]);return d.getFullYear()==+m[1]&&d.getMonth()==+m[2]-1&&d.getDate()==+m[3]}
 function hashStr(s){var h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return(h>>>0).toString(36)}
 
@@ -283,9 +284,26 @@ function addAccount(S,o){
   S.accounts[code]={code:code,type:type,cur:cur,aliases:al,rtl:!!o.rtl,open:op};
   return{ok:code}
 }
+/* ----- index: built once per change, so 5+ years of data stays fast ----- */
+function IX(S){
+  var k=S.post.length+'|'+S.moves.length+'|'+S.blocks.length+'|'+S.rates.length+'|'+(S.chg||0)+'|'+(S.rev||0);
+  if(S.__ix&&S.__ix.k===k)return S.__ix;
+  var x={k:k,bal:{},pa:{},pg:{},mg:{},bk:{},rd:{},sr:{},sp:{}};
+  S.post.forEach(function(p){var kk=p.acct+'|'+p.cur;x.bal[kk]=(x.bal[kk]||0)+(p.dir==='in'?p.amt:-p.amt);(x.pa[kk]||(x.pa[kk]=[])).push(p);(x.pg[p.grp]||(x.pg[p.grp]=[])).push(p)});
+  S.moves.forEach(function(m){(x.mg[m.grp]||(x.mg[m.grp]=[])).push(m);if(m.pos)x.sp[m.cur]=(x.sp[m.cur]||0)+(m.dir==='in'?m.qty:-m.qty);if(m.consume){var s=x.sr[m.grp+'|'+m.cur]||(x.sr[m.grp+'|'+m.cur]={q:0,v:0});s.q+=m.qty;s.v+=m.qty*m.rate}});
+  x.bd={};S.blocks.forEach(function(b){x.bk[b.id]=b;(x.bd[b.date]||(x.bd[b.date]=[])).push(b)});
+  S.rates.forEach(function(r){var d=x.rd[r.date]||(x.rd[r.date]={a:0,v:0});d.a+=r.aed;d.v+=r.aed*r.rate});
+  try{Object.defineProperty(S,'__ix',{value:x,writable:true,configurable:true,enumerable:false})}catch(e){}
+  return x
+}
+function blockById(S,id){return IX(S).bk[id]}
+function blocksOn(S,d){return IX(S).bd[d]||[]}
+function postsOfGrp(S,g){return IX(S).pg[g]||[]}
+function movesOfGrp(S,g){return IX(S).mg[g]||[]}
 function bal(S,code,cur,to){
-  var a=S.accounts[code];var b=a&&a.open&&a.open[cur]?a.open[cur]:0;
-  S.post.forEach(function(p){if(p.acct===code&&p.cur===cur&&(!to||p.date<=to))b+=p.dir==='in'?p.amt:-p.amt});
+  var a=S.accounts[code];var b=a&&a.open&&a.open[cur]?a.open[cur]:0,x=IX(S);
+  if(!to)return r2(b+(x.bal[code+'|'+cur]||0));
+  (x.pa[code+'|'+cur]||[]).forEach(function(p){if(p.date<=to)b+=p.dir==='in'?p.amt:-p.amt});
   return r2(b)
 }
 function words(b,cur){
@@ -293,9 +311,7 @@ function words(b,cur){
   return b<0?'owes us '+money(-b,cur):'we owe them '+money(b,cur)
 }
 function stockPos(S,cur){
-  var b=(S.open&&S.open[cur])||0;
-  S.moves.forEach(function(m){if(m.cur===cur&&m.pos)b+=m.dir==='in'?m.qty:-m.qty});
-  return r2(b)
+  return r2(((S.open&&S.open[cur])||0)+(IX(S).sp[cur]||0))
 }
 function byDateId(a,b){return a.date<b.date?-1:a.date>b.date?1:a.id-b.id}
 
@@ -582,6 +598,7 @@ function planBlock(S,b){
 }
 function nextId(S){return S.seq++}
 function commitPlan(S,b,P,meta){
+  S.rev=(S.rev||0)+1;
   var gid='g'+nextId(S);
   P.posts.forEach(function(p){S.post.push({id:nextId(S),grp:gid,acct:p.acct,cur:p.cur,dir:p.dir,amt:p.amt,narr:p.narr,date:p.date})});
   P.moves.forEach(function(m){S.moves.push({id:nextId(S),grp:gid,date:m.date,cur:m.cur,dir:m.dir,qty:m.qty,rate:m.rate,layer:m.layer,consume:m.consume,pos:m.pos,name:m.name,viaAed:m.viaAed||false,xr:m.xr||null,narr:m.narr})});
@@ -592,6 +609,7 @@ function commitPlan(S,b,P,meta){
   S.chg=Date.now();return gid
 }
 function delGroup(S,gid){
+  S.rev=(S.rev||0)+1;
   S.post=S.post.filter(function(x){return x.grp!==gid});
   S.moves=S.moves.filter(function(x){return x.grp!==gid});
   S.rates=S.rates.filter(function(x){return x.grp!==gid});
@@ -678,11 +696,10 @@ function anyAedRate(S,date){
   return ks.length?S.dayRate[ks[ks.length-1]]:null
 }
 function avgSaleRate(S,grp,cur){
-  var q=0,v=0;S.moves.forEach(function(m){if(m.grp===grp&&m.cur===cur&&m.consume){q+=m.qty;v+=m.qty*m.rate}});
-  return q>0?v/q:null
+  var s=IX(S).sr[grp+'|'+cur];return s&&s.q>0?s.v/s.q:null
 }
 function dayRate(S,date){
-  var a=0,v=0;S.rates.forEach(function(r){if(r.date===date){a+=r.aed;v+=r.aed*r.rate}});
+  var d=IX(S).rd[date],a=d?d.a:0,v=d?d.v:0;
   if(a>0)return{rate:v/a,auto:true};
   var m=S.dayRate&&S.dayRate[date];return m>0?{rate:m,auto:false}:null
 }
@@ -728,7 +745,7 @@ function profitSummary(S,from,to){
 /* ---------- statements ---------- */
 function statement(S,code,cur,from,to){
   var a=S.accounts[code];if(!a)return{open:0,rows:[],close:0};
-  var rows=S.post.filter(function(p){return p.acct===code&&p.cur===cur}).sort(byDateId);
+  var rows=(IX(S).pa[code+'|'+cur]||[]).slice().sort(byDateId);
   var b=(a.open&&a.open[cur])||0,out=[];
   rows.forEach(function(p){
     var d=p.dir==='in'?p.amt:-p.amt;
@@ -759,18 +776,53 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-23.2';
+var APP_VERSION='2026-12-24.1';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-function loadState(){try{var s=localStorage.getItem(KEY);if(s){var r=importJSON(s);if(r.ok)return r.ok}}catch(e){}return newState()}
+
+function loadState(){try{if(localStorage.getItem('crown.idb')==='1')return newState();var s=localStorage.getItem(KEY);if(s){var r=importJSON(s);if(r.ok)return r.ok}}catch(e){}return newState()}
+/* ----- storage: the phone's database (IndexedDB), which holds many years; small settings stay in localStorage ----- */
+var DB=null,dbBusy=false,dbNext=null,dbFail=false,lastSaved=null,BOOTED=false;
+function idbOpen(){return new Promise(function(res,rej){try{var r=indexedDB.open('crown',1);r.onupgradeneeded=function(){r.result.createObjectStore('kv')};r.onsuccess=function(){res(r.result)};r.onerror=function(){rej(r.error)};r.onblocked=function(){rej('blocked')}}catch(e){rej(e)}})}
+function idbPut(k,v){return new Promise(function(res,rej){try{var tx=DB.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);tx.oncomplete=function(){res(true)};tx.onerror=tx.onabort=function(){rej(tx.error||'abort')}}catch(e){rej(e)}})}
+function idbGet(k){return new Promise(function(res,rej){try{var tx=DB.transaction('kv','readonly'),q=tx.objectStore('kv').get(k);q.onsuccess=function(){res(q.result)};q.onerror=function(){rej(q.error)}}catch(e){rej(e)}})}
+function idbKeys(){return new Promise(function(res,rej){try{var tx=DB.transaction('kv','readonly'),q=tx.objectStore('kv').getAllKeys();q.onsuccess=function(){res(q.result||[])};q.onerror=function(){rej(q.error)}}catch(e){rej(e)}})}
+function idbDel(k){return new Promise(function(res){try{var tx=DB.transaction('kv','readwrite');tx.objectStore('kv').delete(k);tx.oncomplete=function(){res(true)};tx.onerror=function(){res(false)}}catch(e){res(false)}})}
+function snapKeep(json){
+  /* one safety copy per day, the last 7 days are kept inside the phone */
+  var d=todayDubai(),k='snap-'+d;
+  return idbGet(k).then(function(have){if(have||!json)return;return idbPut(k,json).then(function(){return idbKeys()}).then(function(ks){var sn=ks.filter(function(x){return /^snap-/.test(x)}).sort();return Promise.all(sn.slice(0,Math.max(0,sn.length-7)).map(idbDel))})})
+}
+function dbWrite(json){
+  if(dbBusy){dbNext=json;return}
+  dbBusy=true;var before=lastSaved;
+  snapKeep(before).catch(function(){}).then(function(){return idbPut('state',json)}).then(function(){
+    lastSaved=json;dbFail=false;try{localStorage.setItem('crown.idb','1')}catch(e){}
+  }).catch(function(e){dbFail=true;toast('COULD NOT SAVE. Back up now.')}).then(function(){
+    dbBusy=false;if(dbNext){var n=dbNext;dbNext=null;dbWrite(n)}else renderNudge()
+  })
+}
 function save(){
-  S.chg=Date.now();
-  try{var prev=localStorage.getItem(KEY);if(prev){try{localStorage.setItem(KEY+'.prev',prev)}catch(e2){}}localStorage.setItem(KEY,exportJSON(S));renderNudge();return true}
+  S.chg=Date.now();S.rev=(S.rev||0)+1;
+  var json=exportJSON(S);
+  if(DB){dbWrite(json);renderNudge();return!dbFail}
+  if(!BOOTED)return true;
+  try{localStorage.setItem(KEY,json);renderNudge();return true}
   catch(e){toast('COULD NOT SAVE. Back up now.');return false}
 }
+function saveExtra(k,json){if(DB)idbPut(k,json).catch(function(){});else try{localStorage.setItem(KEY+'.'+k,json)}catch(e){}}
+function boot(done){
+  if(!window.indexedDB){BOOTED=true;done();return}
+  idbOpen().then(function(db){DB=db;return idbGet('state')}).then(function(js){
+    if(js){var r=importJSON(js);if(r.ok){S=r.ok;lastSaved=js}}
+    else{var ls=null;try{ls=localStorage.getItem(KEY)}catch(e){}
+      if(ls){var r2_=importJSON(ls);if(r2_.ok){S=r2_.ok;return idbPut('state',ls).then(function(){lastSaved=ls;try{localStorage.setItem('crown.idb','1');localStorage.removeItem(KEY+'.prev');localStorage.removeItem(KEY+'.before-edit')}catch(e){}})}}}
+  }).catch(function(){DB=null}).then(function(){BOOTED=true;done()})
+}
+window.addEventListener('pagehide',function(){if(dbNext&&DB){try{idbPut('state',dbNext)}catch(e){}}});
 function toast(m){var t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(function(){t.style.display='none'},2600)}
 function modal(html,okText,onOk,cancelText){
   $('mbody').innerHTML=html+'<div class="two" style="margin-top:12px"><button class="btn sec" id="mcancel">'+esc(cancelText||'Cancel')+'</button>'+(okText?'<button class="btn" id="mok">'+esc(okText)+'</button>':'<span></span>')+'</div>';
@@ -816,13 +868,17 @@ function narrChips(list,target){
 }
 
 /* ----- AED cash for one day: opening, rows, totals, closing ----- */
+function aedDays(){
+  var x=IX(S);if(x.ad)return x.ad;
+  var by={},ds=[];
+  S.moves.forEach(function(m){if(m.cur!=='AED'||!m.pos)return;var e=by[m.date];if(!e){e=by[m.date]={rows:[],tin:0,tout:0};ds.push(m.date)}e.rows.push(m);if(m.dir==='in')e.tin+=m.qty;else e.tout+=m.qty});
+  ds.sort();var run=S.open.AED||0;ds.forEach(function(d){var e=by[d];e.open=r2(run);e.rows.sort(byDateId);run+=e.tin-e.tout});
+  x.ad={by:by,ds:ds,end:r2(run)};return x.ad
+}
 function aedDay(d){
-  var open=S.open.AED||0,rows=[],tin=0,tout=0;
-  S.moves.filter(function(m){return m.cur==='AED'&&m.pos}).sort(byDateId).forEach(function(m){
-    if(m.date<d)open+=m.dir==='in'?m.qty:-m.qty;
-    else if(m.date===d){rows.push(m);if(m.dir==='in')tin+=m.qty;else tout+=m.qty}
-  });
-  open=r2(open);tin=r2(tin);tout=r2(tout);
+  var A=aedDays(),e=A.by[d],open;
+  if(e)open=e.open;else{open=S.open.AED||0;for(var i=0;i<A.ds.length&&A.ds[i]<d;i++){var f=A.by[A.ds[i]];open+=f.tin-f.tout}open=r2(open)}
+  var rows=e?e.rows.slice():[],tin=e?r2(e.tin):0,tout=e?r2(e.tout):0;
   return{open:open,rows:rows,tin:tin,tout:tout,close:r2(open+tin-tout)}
 }
 
@@ -857,6 +913,7 @@ function render(keep){
   $('app').innerHTML=fn();
   if(V.tab==='deals'&&V.blocks.length)renderPrev();
   if(V.tab==='deals')$('msg').value=V.msg;
+  if(V.tab==='settings')fillSnaps();
   window.scrollTo(0,keep?y:0)
 }
 function sheetTitle(){return(V.date===todayDubai()?'Today\'s sheet':'Sheet')+' · '+esc(fd(V.date))}
@@ -875,14 +932,14 @@ function aedSheet(day,dt){
   if(!day.rows.length)h+='<tr><td colspan="5" class="mute">No entries for '+esc(fd(d))+' yet.</td></tr>';
   day.rows.forEach(function(m,i){
     run=r2(run+(m.dir==='in'?m.qty:-m.qty));
-    var b=S.blocks.filter(function(x){return x.id===m.grp})[0],cash=b&&b.type==='aedcash',code,narr;
-    if(cash){var p=S.post.filter(function(x){return x.grp===m.grp})[0]||{};code=p.acct;narr=p.narr}else{code=findAcct(S,m.name)||m.name||'—';narr=m.narr}
+    var b=blockById(S,m.grp),cash=b&&b.type==='aedcash',code,narr;
+    if(cash){var p=postsOfGrp(S,m.grp).slice()[0]||{};code=p.acct;narr=p.narr}else{code=findAcct(S,m.name)||m.name||'—';narr=m.narr}
     h+='<tr class="'+(cash?'':'deal')+'"><td class="sr">'+(i+1)+'</td><td><b>'+esc(code)+'</b>'+(cash?'':'<span class="tag">DEAL</span>')+'<br><span class="mute">'+esc(narr||'')+'</span>'+rowAct(cash?cashBtns(m.grp):(m.grp?delBtn(m.grp):''))+'</td>'
       +'<td class="n oo">'+(m.dir==='out'?money2(m.qty,'AED'):'')+'</td><td class="n ii">'+(m.dir==='in'?money2(m.qty,'AED'):'')+'</td><td class="n'+(run<0?' oo':'')+'">'+money2(run,'AED')+'</td></tr>';
     if(cash&&V.ed&&V.ed.k==='aed'&&V.ed.gid===m.grp)h+=edAedPanel(m.grp)
   });
   h+='<tr class="cls"><td colspan="2">Closing cash</td><td class="n oo">'+money2(day.tout,'AED')+'</td><td class="n ii">'+money2(day.tin,'AED')+'</td><td class="n'+(day.close<0?' oo':'')+'">'+money2(day.close,'AED')+'</td></tr></table></div></div>';
-  if(day.rows.some(function(m){var b=S.blocks.filter(function(x){return x.id===m.grp})[0];return !(b&&b.type==='aedcash')}))h+='<div class="mute" style="margin-top:6px">Shaded rows come from posted deals. Correct their lines in the Deals tab or the Day view.</div>';
+  if(day.rows.some(function(m){var b=blockById(S,m.grp);return !(b&&b.type==='aedcash')}))h+='<div class="mute" style="margin-top:6px">Shaded rows come from posted deals. Correct their lines in the Deals tab or the Day view.</div>';
   return h
 }
 function renderAed(){
@@ -923,7 +980,7 @@ function whereBody(){
   return h+'<div id="whRes" style="margin-top:8px">'+whereResHtml()+'</div>'
 }
 function moveInfo(m){
-  var b=S.blocks.filter(function(x){return x.id===m.grp})[0],cash=b&&b.type==='aedcash',pp=S.post.filter(function(x){return x.grp===m.grp})[0]||{};
+  var b=blockById(S,m.grp),cash=b&&b.type==='aedcash',pp=postsOfGrp(S,m.grp).slice()[0]||{};
   return cash?{code:pp.acct,narr:pp.narr}:{code:findAcct(S,m.name)||m.name||'—',narr:m.narr}
 }
 function whereResHtml(){
@@ -957,8 +1014,8 @@ function sheetPicture(){shareCanvases(sheetCanvases(aedDay(V.date),V.date),'Crow
 /* ----- INR cash book ----- */
 function inrDay(d){
   var gids={},list=[];
-  S.blocks.forEach(function(b){if(b.type==='inrcash'&&b.date===d)gids[b.id]=1});
-  S.post.filter(function(p){return gids[p.grp]&&p.cur==='INR'}).sort(function(a,b){return a.id-b.id}).forEach(function(p){list.push(p)});
+  blocksOn(S,d).forEach(function(b){if(b.type==='inrcash')postsOfGrp(S,b.id).forEach(function(p){if(p.cur==='INR')list.push(p)})});
+  list.sort(function(a,b){return a.id-b.id});
   var o=0,i=0;list.forEach(function(p){if(p.dir==='out')o+=p.amt;else i+=p.amt});
   return{rows:list,out:r2(o),inn:r2(i)}
 }
@@ -1004,7 +1061,7 @@ function lnWrap(h,b,li,ro){return h+(!ro&&V.ed&&V.ed.k==='ln'&&V.ed.gid===b.id&&
 function dealRows(list,ro){
   if(!list.length)return'<div class="mute">None.</div>';
   return list.map(function(b){
-    var ps=S.post.filter(function(p){return p.grp===b.id}),used={},raws=(b.text||'').split('\n').filter(function(x){return x.trim()});
+    var ps=postsOfGrp(S,b.id).slice(),used={},raws=(b.text||'').split('\n').filter(function(x){return x.trim()});
     function res(p){return'<span class="'+(p.dir==='out'?'oo':'ii')+'">'+(p.dir==='out'?'OUT':'IN')+' '+money2(p.amt,p.cur)+'</span> <small>'+p.cur+'</small>'}
     var rows=raws.map(function(raw,li){
       var L=parseLine(raw);
@@ -1025,15 +1082,15 @@ function dealRows(list,ro){
   }).join('')
 }
 function editGrp(gid){
-  var b=S.blocks.filter(function(x){return x.id===gid})[0];if(!b)return;
+  var b=blockById(S,gid);if(!b)return;
   if(closedStop(b.date,function(){editGrp(gid)}))return;
-  var n=S.post.filter(function(p){return p.grp===gid}).length;
+  var n=postsOfGrp(S,gid).slice().length;
   modal('<h3>Edit this group?</h3><div class="rb">'+esc(fd(b.date))+(b.n?' · group '+esc(b.n):'')+'</div><div class="flag warn">This removes the '+n+' postings of this group and its stock moves. The message comes back into the Deals box so you can fix it and post again.</div>','Take back and edit',function(){
     var t=b.text;delGroup(S,gid);save();V.date=b.date;V.pinned=b.date!==todayDubai();V.msg=t+(V.msg?'\n\n'+V.msg:'');V.blocks=[];V.plans=[];V.dayView=null;toast('Message is back in the box');setTab('deals')
   })
 }
 /* ----- edit in place (like the Cash Entry app): a panel opens under the row ----- */
-function edSnap(){try{localStorage.setItem(KEY+'.before-edit',exportJSON(S))}catch(e){}}
+function edSnap(){saveExtra('before-edit',exportJSON(S))}
 function edOpen(k,gid,i,date){
   if(closedStop(date,function(){edOpen(k,gid,i,date)}))return;
   V.ed={k:k,gid:gid,i:i==null?null:+i};V.edInr=null;V.edOth=null;V.edDel=false;V.edMsg='';render(true)
@@ -1041,7 +1098,7 @@ function edOpen(k,gid,i,date){
 function edMsgHtml(){return'<div id="edMsg" style="margin-top:6px">'+(V.edMsg?'<div class="flag bad">'+esc(V.edMsg)+'</div>':'')+'</div>'}
 function edBtns(){return'<div class="two" style="margin-top:8px"><button class="btn" data-act="edsave">Save correction</button><button class="btn sec" data-act="edcancel">Cancel</button></div><div style="margin-top:6px"><button class="act" style="border:0;background:none;color:var(--bad);font-size:14px" data-act="eddel">'+(V.edDel?'sure? tap again to delete':'delete this entry')+'</button></div>'}
 function edAedPanel(gid){
-  var ps=S.post.filter(function(p){return p.grp===gid}),p=ps[0];if(!p)return'';
+  var ps=postsOfGrp(S,gid).slice(),p=ps[0];if(!p)return'';
   return'<tr><td colspan="5"><div class="rv" style="margin:4px 0"><div class="mute">Correct this entry</div>'
    +'<label class="l">Account code</label><input id="edC" type="text" autocapitalize="characters" autocomplete="off" value="'+esc(p.acct)+'">'
    +'<label class="l">Narration</label><input id="edN" type="text" autocomplete="off" value="'+esc(p.narr||'')+'">'
@@ -1049,7 +1106,7 @@ function edAedPanel(gid){
    +edMsgHtml()+edBtns()+'</div></td></tr>'
 }
 function edInrPanel(gid){
-  var ps=S.post.filter(function(p){return p.grp===gid}),o=ps.filter(function(p){return p.dir==='out'})[0],i=ps.filter(function(p){return p.dir==='in'})[0];if(!o||!i)return'';
+  var ps=postsOfGrp(S,gid).slice(),o=ps.filter(function(p){return p.dir==='out'})[0],i=ps.filter(function(p){return p.dir==='in'})[0];if(!o||!i)return'';
   return'<tr><td colspan="5"><div class="rv" style="margin:4px 0"><div class="mute">Correct this entry</div>'
    +'<label class="l">Line 1: account, OUT</label><input id="edC" type="text" autocapitalize="characters" autocomplete="off" value="'+esc(o.acct)+'">'
    +'<label class="l">Line 2: account, IN</label><input id="edC2" type="text" autocapitalize="characters" autocomplete="off" value="'+esc(i.acct)+'">'
@@ -1075,10 +1132,11 @@ function edLinePanel(b,i){
 function edFail(m){V.edMsg=m;var e=$('edMsg');if(e)e.innerHTML='<div class="flag bad">'+esc(m)+'</div>'}
 function edClose(msg){V.ed=null;V.edDel=false;V.edMsg='';save();render(true);if(msg)toast(msg)}
 function edSave(){
+  S.rev=(S.rev||0)+1;
   var E=V.ed;if(!E)return;
-  var b=S.blocks.filter(function(x){return x.id===E.gid})[0];if(!b){edClose();return}
+  var b=blockById(S,E.gid);if(!b){edClose();return}
   if(E.k==='aed'||E.k==='inr'){
-    var ps=S.post.filter(function(p){return p.grp===E.gid});
+    var ps=postsOfGrp(S,E.gid).slice();
     var code=findAcct(S,($('edC').value||'').trim()),n=($('edN').value||'').trim();
     if(!code)return edFail('Account code is needed and must be in the account list.');
     if(E.k==='aed'){
@@ -1122,7 +1180,7 @@ function edSave(){
   if(P.need.length)return edFail('Choose whether the INR is paid for this line (Not paid yet, or Through AZ).');
   edSnap();var at=b.at,sum=b.sum;
   delGroup(S,E.gid);var ng=commitPlan(S,nb,P,{sum:sum});
-  var nbk=S.blocks.filter(function(x){return x.id===ng})[0];if(nbk)nbk.at=at;
+  var nbk=blockById(S,ng);if(nbk)nbk.at=at;
   edClose('Corrected. The group still tallies.')
 }
 function edDelete(){
@@ -1131,7 +1189,7 @@ function edDelete(){
   edSnap();delGroup(S,E.gid);edClose('Deleted')
 }
 function editCash(gid){
-  var b=S.blocks.filter(function(x){return x.id===gid})[0];if(!b)return;
+  var b=blockById(S,gid);if(!b)return;
   edOpen(b.type==='inrcash'?'inr':'aed',gid,null,b.date)
 }
 function renderDeals(){
@@ -1242,9 +1300,9 @@ function postBlock(bi){
   },extra)
 }
 function delGrp(gid){
-  var b=S.blocks.filter(function(x){return x.id===gid})[0];if(!b)return;
+  var b=blockById(S,gid);if(!b)return;
   if(closedStop(b.date,function(){delGrp(gid)}))return;
-  var n=S.post.filter(function(p){return p.grp===gid}).length;
+  var n=postsOfGrp(S,gid).slice().length;
   modal('<h3>Delete this entry?</h3><div class="rb">'+esc(fd(b.date))+' '+esc(b.sum||(b.text||'').split('\n')[0])+'</div><div class="flag warn">This removes '+n+' postings and its stock moves. It cannot be undone.</div>','Delete',function(){delGroup(S,gid);save();toast('Deleted');render(true)})
 }
 
@@ -1261,6 +1319,9 @@ function boxHtml(label,big,small,act,v,tone){
 }
 var FND_SRC=[['all','All'],['aed','AED cash'],['inr','INR cash'],['deals','Deals'],['dt','DT stock']];
 function entryList(src){
+  var x=IX(S);x.el=x.el||{};if(x.el[src])return x.el[src];return(x.el[src]=entryList0(src))
+}
+function entryList0(src){
   var bl={};S.blocks.forEach(function(b){bl[b.id]=b});
   var out=[];
   function isDeal(b){return b&&(b.type==='div'||b.type==='mul')}
@@ -1317,7 +1378,7 @@ function pendLists(){
     var a=S.accounts[k];if(a.type!=='customer'||a.cur.indexOf('INR')<0)return;
     var ev=[],ob=(a.open&&a.open.INR)||0;
     if(Math.abs(ob)>=0.005)ev.push({date:'',id:-1,dir:ob>0?'in':'out',amt:Math.abs(ob),narr:'Opening balance'});
-    S.post.filter(function(p){return p.acct===k&&p.cur==='INR'}).sort(byDateId).forEach(function(p){ev.push({date:p.date,id:p.id,dir:p.dir,amt:p.amt,narr:p.narr||''})});
+    (IX(S).pa[k+'|INR']||[]).slice().sort(byDateId).forEach(function(p){ev.push({date:p.date,id:p.id,dir:p.dir,amt:p.amt,narr:p.narr||''})});
     var open={in:[],out:[]};
     ev.forEach(function(e){
       var rem=e.amt,opp=open[e.dir==='in'?'out':'in'];
@@ -1368,7 +1429,9 @@ function renderLedger(){
     sh+='<div class="pic">'+picHead('STATEMENT OF ACCOUNT · '+cc,code,per+' · As of '+fd(todayDubai()),[['Opening balance',signed(st.open,cc)],['Closing balance',signed(st.close,cc)]])
      +'<div class="scroll"><table class="sheet stmt"><tr><th>Date</th><th>Details</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr>';
     sh+='<tr class="opn"><td colspan="4"><b>Opening balance</b></td><td class="n"><b>'+signed(st.open,cc)+'</b></td></tr>';
-    st.rows.forEach(function(r,ri){sh+='<tr class="'+rowCls(r.date,ri)+'"><td class="dd">'+esc(fds(r.date))+'</td><td class="nr">'+narrHtml(r.narr,r.ref,r.date)+'</td><td class="n oo">'+(r.out?money2(r.out,cc):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,cc):'')+'</td><td class="n">'+signed(r.bal,cc)+'</td></tr>'});
+    var capK=code+'|'+cc+'|'+V.stmt.per,cap=(V.stCap&&V.stCap.k===capK)?V.stCap.n:150,hid=Math.max(0,st.rows.length-cap),shown=hid?st.rows.slice(hid):st.rows;
+    if(hid)sh+='<tr class="opn"><td colspan="4"><button class="btn sec sm" data-act="stmore" data-v="'+esc(capK)+'">Show '+Math.min(hid,300)+' earlier ('+hid+' hidden)</button></td><td class="n"><b>'+signed(st.rows[hid-1].bal,cc)+'</b></td></tr>';
+    shown.forEach(function(r,ri){ri+=hid;sh+='<tr class="'+rowCls(r.date,ri)+'"><td class="dd">'+esc(fds(r.date))+'</td><td class="nr">'+narrHtml(r.narr,r.ref,r.date)+'</td><td class="n oo">'+(r.out?money2(r.out,cc):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,cc):'')+'</td><td class="n">'+signed(r.bal,cc)+'</td></tr>'});
     if(!st.rows.length&&!pRows.length)sh+='<tr><td colspan="5" class="mute">No entries in this period.</td></tr>';
     if(withP){if(!pRows.length)sh+='<tr class="pend"><td colspan="5" class="mute">No pendings. Every customer INR ledger is clear.</td></tr>';
       else sh+='<tr class="pendh"><td colspan="5">Pendings, by the date they were posted</td></tr>';
@@ -1418,7 +1481,7 @@ function dtLedger(){
   var b0=b,h='<div class="scroll"><table class="sheet stmt"><tr><th>Date</th><th>Narration</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr><tr class="opn"><td colspan="4"><b>Opening wallet</b></td><td class="n"><b>'+signed(b,'DT')+'</b></td></tr>',shown=0,anyLive=false;
   gs.forEach(function(g){
     if(Math.abs(g.net)<0.005)return;shown++;
-    var blk=g.grp?S.blocks.filter(function(x){return x.id===g.grp})[0]:null,nm=g.names.length?g.names.join(', '):(blk&&blk.n?'Group ('+blk.n+')':'DT entry');
+    var blk=g.grp?blockById(S,g.grp):null,nm=g.names.length?g.names.join(', '):(blk&&blk.n?'Group ('+blk.n+')':'DT entry');
     b=r2(b-g.net);if(g.net>0)tO=r2(tO+g.net);else tI=r2(tI-g.net);
     if(!isClosed(g.date))anyLive=true;
     h+='<tr class="'+rowCls(g.date,shown-1)+'"><td class="dd">'+esc(fds(g.date))+'</td><td>'+esc(nm)+(g.tag?' <span class="mute">(deal of '+esc(g.tag)+')</span>':'')+'</td><td class="n oo">'+(g.net>0?money2(g.net,'DT'):'')+'</td><td class="n ii">'+(g.net<0?money2(-g.net,'DT'):'')+'</td><td class="n">'+signed(b,'DT')+'</td></tr>'});
@@ -1546,12 +1609,12 @@ function daysList(){
   var ds=Object.keys(set).sort().reverse().slice(0,60);
   if(!ds.length)return'<div class="mute">No posted days yet.</div>';
   return'<div class="scroll"><table class="sheet"><tr><th>Date</th><th>Entries</th><th class="n">AED cash</th><th></th></tr>'+ds.map(function(dt){
-    var bl=S.blocks.filter(function(b){return b.date===dt}),nd=bl.filter(function(b){return b.type==='div'||b.type==='mul'}).length,na=bl.filter(function(b){return b.type==='aedcash'}).length,ni=bl.filter(function(b){return b.type==='inrcash'}).length,c=aedDay(dt).close,n=(isClosed(dt)?'<span class="ii">closed</span> · ':'')+'<span class="mute">'+na+' cash · '+nd+' deals'+(ni?' · '+ni+' INR':'')+'</span>';
+    var bl=blocksOn(S,dt),nd=bl.filter(function(b){return b.type==='div'||b.type==='mul'}).length,na=bl.filter(function(b){return b.type==='aedcash'}).length,ni=bl.filter(function(b){return b.type==='inrcash'}).length,c=aedDay(dt).close,n=(isClosed(dt)?'<span class="ii">closed</span> · ':'')+'<span class="mute">'+na+' cash · '+nd+' deals'+(ni?' · '+ni+' INR':'')+'</span>';
     return'<tr><td class="dd"><b>'+esc(fd(dt))+'</b></td><td>'+n+'</td><td class="n">'+money2(c,'AED')+'</td><td class="act"><button data-act="dayview" data-v="'+dt+'">'+(V.dayView===dt?'Viewing':'View')+'</button></td></tr>'
   }).join('')+'</table></div>'
 }
 function dayViewCard(dt){
-  var a=aedDay(dt),ni=inrDay(dt),deals=S.blocks.filter(function(b){return(b.type==='div'||b.type==='mul')&&b.date===dt}).sort(function(x,y){return x.at-y.at});
+  var a=aedDay(dt),ni=inrDay(dt),deals=blocksOn(S,dt).filter(function(b){return b.type==='div'||b.type==='mul'}).sort(function(x,y){return x.at-y.at});
   var h=(V.dayFrom?'<div class="flag okf">From your search: <b>'+esc(V.dayFrom)+'</b></div>':'')+'<div class="two" style="margin-bottom:10px"><button class="btn sec" data-act="dayclose">Close view</button><button class="btn" data-act="reopen" data-v="'+dt+'">Reopen to edit</button></div><div class="two"><div class="box"><label>Opening cash</label><b>'+money2(a.open,'AED')+'</b></div><div class="box"><label>Closing cash</label><b>'+money2(a.close,'AED')+'</b></div></div>'
    +'<h2 style="margin:12px 0 6px">AED cash book</h2>'+aedSheet(a,dt)
    +'<h2 style="margin:12px 0 6px">INR cash book</h2>'+inrSheet(ni,dt)
@@ -1587,7 +1650,7 @@ function dayChecks(d){
   }
   var seen={},dup=[],rows=[];
   var gids={};S.blocks.forEach(function(b){if(b.type==='aedcash'&&b.date===d)gids[b.id]=1});
-  S.post.filter(function(p){return gids[p.grp]&&p.cur==='AED'&&p.date===d}).forEach(function(p){
+  S.post.filter(function(p){return p.date===d&&gids[p.grp]&&p.cur==='AED'}).forEach(function(p){
     var k=p.acct+'|'+p.dir+'|'+p.amt;if(seen[k])dup.push(p.acct+' '+(p.dir==='in'?'IN ':'OUT ')+money2(p.amt,'AED'));seen[k]=1;rows.push(p)});
   if(dup.length)h+='<div class="flag warn">Same cash row more than once: '+esc(dup.join('; '))+'. Fine if it really happened twice.</div>';
   var big=rows.slice().sort(function(x,y){return y.amt-x.amt}).slice(0,3);
@@ -1595,7 +1658,7 @@ function dayChecks(d){
   return h
 }
 function closeCard(){
-  var d=V.date,a=aedDay(d),ni=inrDay(d),deals=S.blocks.filter(function(b){return(b.type==='div'||b.type==='mul')&&b.date===d}).length,cl=S.closed&&S.closed[d];
+  var d=V.date,a=aedDay(d),ni=inrDay(d),deals=blocksOn(S,d).filter(function(b){return b.type==='div'||b.type==='mul'}).length,cl=S.closed&&S.closed[d];
   var h='<div class="two"><div class="box"><label>Date of this sheet</label><b>'+esc(fd(d))+'</b></div><div class="box"><label>Cash in hand at close</label><b>'+money2(a.close,'AED')+'</b></div></div>';
   if(cl){
     h+='<div class="flag okf" style="margin-top:8px">Closed on '+esc(new Date(cl.at).toLocaleString('en-GB',{timeZone:'Asia/Dubai'}))+' with cash '+money2(cl.close,'AED')+'.</div><div class="mute" style="margin-top:6px">Nothing can be added or changed on a closed day. Tap View on this date below, then Reopen to edit.</div>';
@@ -1694,6 +1757,7 @@ function renderSettings(){
    +'<div style="height:6px"></div><table class="sheet">'+Object.keys(S.accounts).sort().map(function(k){var a=S.accounts[k];return'<tr><td><b>'+esc(k)+'</b>'+(a.aliases&&a.aliases.length?'<div class="mute">also '+esc(a.aliases.join(', '))+'</div>':'')+'</td><td class="mute">'+esc(a.type)+(a.rtl?' · RTL':'')+'<br>'+a.cur.join(' + ')+'</td><td class="act"><button data-act="editacct" data-v="'+esc(k)+'">Edit</button></td></tr>'}).join('')+'</table>',false);
   h+=card('stPlaces','Where cash is: place names','<div class="mute">The boxes shown in "Where cash is" on the AED cash tab. Separate names with commas.</div><input type="text" id="plNames" value="'+esc(S.places.join(', '))+'"><div style="height:8px"></div><button class="btn sec" data-act="saveplaces">Save names</button>',false);
   h+=card('stBak','Backup','<div class="mute">Last backup: '+(S.bak?esc(new Date(S.bak).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})):'never')+'</div><div class="mute" style="margin-top:4px">The backup is one small text file. To share data with Crown\'s bookkeeper: tap Save backup file, send it on WhatsApp as a <b>document</b>, and the other phone taps Restore. Restoring REPLACES everything on that phone. Keep the file private: it holds every balance.</div><div style="height:8px"></div><button class="btn" data-act="backup">Save backup file</button><div style="height:8px"></div><label class="btn sec" style="display:block;text-align:center">Restore from a backup file<input type="file" id="restoreFile" style="display:none"></label>',true);
+  h+=card('stSafe','Safety copies in this phone','<div class="mute">The app keeps a copy of the books from the start of each of the last 7 days, plus a copy from just before the last edit and the last restore. They live only in this phone. They do not replace the backup file.</div><div id="snapList" style="margin-top:8px" class="mute">Loading…</div>',false);
   h+='<div class="mute" style="text-align:center;margin:14px">Crown Cash Entry beta · version '+APP_VERSION+'</div>';
   return h
 }
@@ -1743,7 +1807,7 @@ function editAcct(code){
   })
 }
 /* ----- locked (encrypted) backup: AES-256-GCM, key from a password (PBKDF2) ----- */
-function b64(buf){var s='',a=new Uint8Array(buf);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s)}
+function b64(buf){var a=new Uint8Array(buf),p=[];for(var i=0;i<a.length;i+=32768)p.push(String.fromCharCode.apply(null,a.subarray(i,i+32768)));return btoa(p.join(''))}
 function unb64(t){var s=atob(t),a=new Uint8Array(s.length);for(var i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a}
 function cryptoKey(pw,salt,iter){
   return crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']).then(function(k){
@@ -1758,7 +1822,7 @@ function unlockText(o,pw){
   return cryptoKey(pw,unb64(o.salt),o.iter).then(function(k){return crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(o.iv)},k,unb64(o.data))}).then(function(b){return new TextDecoder().decode(b)})
 }
 /* ----- backup file: plain text, letters and digits only, so WhatsApp and phones cannot break it ----- */
-function crc32(bytes){var c,crc=-1;for(var i=0;i<bytes.length;i++){c=(crc^bytes[i])&255;for(var k=0;k<8;k++)c=c&1?(c>>>1)^0xEDB88320:c>>>1;crc=(crc>>>8)^c}return((crc^-1)>>>0).toString(16)}
+var CRCT=null;function crc32(bytes){if(!CRCT){CRCT=new Int32Array(256);for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=c&1?(c>>>1)^0xEDB88320:c>>>1;CRCT[n]=c}}var crc=-1;for(var i=0;i<bytes.length;i++)crc=(crc>>>8)^CRCT[(crc^bytes[i])&255];return((crc^-1)>>>0).toString(16)}
 function wrapBackup(json){
   var bytes=new TextEncoder().encode(json),b=b64(bytes),lines=[];
   for(var i=0;i<b.length;i+=64)lines.push(b.slice(i,i+64));
@@ -1775,22 +1839,47 @@ function unwrapBackup(text){
   if(bytes.length!==+ck[2]||crc32(bytes)!==ck[1].toLowerCase())return{err:'This backup was cut or changed while sharing (size or check number does not match). Ask for it to be sent again as a document.'};
   return{json:new TextDecoder().decode(bytes)}
 }
+/* backup format 2: the same safe text file, but packed (gzip) so 5 years of books stay small */
+function canPack(){return typeof CompressionStream!=='undefined'&&typeof DecompressionStream!=='undefined'}
+function streamBytes(bytes,ts){return new Response(new Blob([bytes]).stream().pipeThrough(ts)).arrayBuffer().then(function(b){return new Uint8Array(b)})}
+function wrapBackupZ(json){
+  if(!canPack())return Promise.resolve(wrapBackup(json));
+  var raw=new TextEncoder().encode(json);
+  return streamBytes(raw,new CompressionStream('gzip')).then(function(gz){
+    var b=b64(gz),lines=[];for(var i=0;i<b.length;i+=64)lines.push(b.slice(i,i+64));
+    return'CROWN-BACKUP-2\r\npacked: gzip\r\nsaved: '+new Date().toISOString()+'\r\naccounts: '+Object.keys(S.accounts).length+'  postings: '+S.post.length+'\r\ncheck: '+crc32(gz)+'  size: '+gz.length+'  data: '+raw.length+'\r\n--- keep this whole file. Do not edit. ---\r\n'+lines.join('\r\n')+'\r\n--- end ---\r\n'
+  })
+}
+function unwrapBackupZ(text){
+  var t=String(text||'').replace(/^\uFEFF/,'').trim();
+  if(!/CROWN-BACKUP-2/.test(t))return Promise.resolve(unwrapBackup(t));
+  if(!canPack())return Promise.resolve({err:'This phone is too old to open a packed backup. Update the phone\'s browser and try again.'});
+  var ck=t.match(/check:\s*([0-9a-f]+)\s+size:\s*(\d+)\s+data:\s*(\d+)/i),body=t.split(/^[ \t]*-{2,}[ \t]*keep[^\n]*$/im)[1];
+  if(!ck||body==null)return Promise.resolve({err:'This backup is damaged (its header is missing). Ask for it to be sent again as a document.'});
+  body=body.split(/^[ \t]*-{2,}[ \t]*end/im)[0].replace(/[^A-Za-z0-9+\/=]/g,'');
+  var gz;try{gz=unb64(body)}catch(e){return Promise.resolve({err:'This backup is damaged (it was changed while sharing). Ask for it to be sent again as a document.'})}
+  if(gz.length!==+ck[2]||crc32(gz)!==ck[1].toLowerCase())return Promise.resolve({err:'This backup was cut or changed while sharing (size or check number does not match). Ask for it to be sent again as a document.'});
+  return streamBytes(gz,new DecompressionStream('gzip')).then(function(raw){
+    if(raw.length!==+ck[3])return{err:'This backup did not unpack fully. Ask for it to be sent again as a document.'};
+    return{json:new TextDecoder().decode(raw)}
+  }).catch(function(){return{err:'This backup could not be unpacked. Ask for it to be sent again as a document.'}})
+}
 function deliverBackup(text,name){
   var f=new File([text],name,{type:'text/plain'});
-  function done(){S.bak=Date.now();try{localStorage.setItem(KEY,exportJSON(S))}catch(e){}renderNudge();toast('Backup saved');if(V.tab==='settings')render(true)}
+  function done(){S.bak=Date.now();save();toast('Backup saved');if(V.tab==='settings')render(true)}
   function dl(){var a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);document.body.removeChild(a)},1500);done()}
   if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:name}).then(done).catch(function(e){if(e&&e.name!=='AbortError')dl()})}
   else dl()
 }
-function doBackup(){deliverBackup(wrapBackup(exportJSON(S)),'crown-backup-'+todayDubai()+'.txt')}
+function doBackup(){toast('Making the backup…');wrapBackupZ(exportJSON(S)).then(function(t){deliverBackup(t,'crown-backup-'+todayDubai()+'.txt')}).catch(function(){deliverBackup(wrapBackup(exportJSON(S)),'crown-backup-'+todayDubai()+'.txt')})}
 function restoreFile(file){
   var rd=new FileReader();
   rd.onload=function(){
-    var u=unwrapBackup(String(rd.result||''));
+    unwrapBackupZ(String(rd.result||'')).then(function(u){
     if(u.err){modal('<h3>Cannot restore</h3><div class="flag bad">'+esc(u.err)+'</div>',null,null,'Close');return}
     var o=null;try{o=JSON.parse(u.json)}catch(e){}
     if(o&&o.crownLocked){askRestorePw(o);return}
-    restoreText(u.json)
+    restoreText(u.json)})
   };
   rd.onerror=function(){modal('<h3>Cannot restore</h3><div class="flag bad">The phone could not read this file. Save it to the phone first, then choose it again.</div>',null,null,'Close')};
   rd.readAsText(file)
@@ -1802,12 +1891,22 @@ function askRestorePw(o,again){
     unlockText(o,pw).then(function(t){restoreText(t)}).catch(function(){askRestorePw(o,true)})
   })
 }
+function fillSnaps(){
+  var el=$('snapList');if(!el)return;
+  if(!DB){el.innerHTML='This phone has no database here, so no safety copies are kept. Back up often.';return}
+  idbKeys().then(function(ks){
+    ks=ks.filter(function(k){return /^snap-|^before-/.test(k)}).sort().reverse();
+    var used='';try{navigator.storage.estimate().then(function(e){var s=$('snapUse');if(s&&e)s.textContent='Space used by the app: '+(e.usage/1048576).toFixed(1)+' MB'})}catch(e){}
+    var lab={'before-edit':'Just before the last correction','before-restore':'Just before the last restore'};
+    el.innerHTML=(ks.length?'<table class="sheet">'+ks.map(function(k){return'<tr><td>'+(lab[k]||('Start of '+esc(fd(k.slice(5)))))+'</td><td class="act"><button data-act="snaprest" data-v="'+esc(k)+'">Restore</button></td></tr>'}).join('')+'</table>':'No safety copies yet. The first one is made at your next entry tomorrow.')+'<div id="snapUse" style="margin-top:6px"></div>'
+  }).catch(function(){el.textContent='Could not read the safety copies.'})
+}
 function restoreText(txt){
   var r=importJSON(txt);
   if(r.err){modal('<h3>Cannot restore</h3><div class="flag bad">'+esc(r.err)+'</div>',null,null,'Close');return}
   var last='';r.ok.post.forEach(function(p){if(p.date>last)last=p.date});
   modal('<h3>Restore this backup?</h3><div class="mute">It has '+Object.keys(r.ok.accounts).length+' accounts and '+r.ok.post.length+' postings'+(last?', latest entry '+esc(fd(last)):'')+'.</div><div class="flag warn">This REPLACES everything on this phone. A safety copy of the current data is kept first.</div>','Restore',function(){
-    try{localStorage.setItem(KEY+'.before-restore',exportJSON(S))}catch(e){}
+    saveExtra('before-restore',exportJSON(S));
     S=r.ok;S.bak=Date.now();save();V.blocks=[];toast('Restored');render()
   })
 }
@@ -1865,6 +1964,8 @@ document.addEventListener('click',function(e){
   if(a==='editln'){if(e.target.closest&&e.target.closest('.rv'))return;edOpen('ln',v,t.getAttribute('data-i'),t.getAttribute('data-d'));return}
   if(a==='edinr'){var oe=$('edLn');V.edLnVal=oe?oe.value:null;V.edInr=v;render(true);if(V.edLnVal!=null&&$('edLn'))$('edLn').value=V.edLnVal;return}
   if(a==='azp'){V.azp=v;render(true);return}
+  if(a==='snaprest'){idbGet(v).then(function(js){if(js)restoreText(js);else toast('That copy is empty')});return}
+  if(a==='stmore'){var cur=(V.stCap&&V.stCap.k===v)?V.stCap.n:150;V.stCap={k:v,n:cur+300};render(true);return}
   if(a==='edsave'){edSave();return}
   if(a==='edcancel'){V.ed=null;V.edDel=false;V.edMsg='';render(true);return}
   if(a==='eddel'){edDelete();return}
@@ -1892,7 +1993,8 @@ window.addEventListener('beforeunload',function(){});
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 try{if('serviceWorker' in navigator&&/^https?:/.test(location.protocol))navigator.serviceWorker.register('sw.js')}catch(e){}
 var startTab='aed';try{var st0=localStorage.getItem(KEY+'.tab');if(['aed','inr','deals','ledger','day'].indexOf(st0)>=0)startTab=st0}catch(e){}
-setTab(startTab);
+document.getElementById('app').innerHTML='<div class="card"><div class="mute">Opening your books…</div></div>';
+boot(function(){setTab(startTab)});
 
 </script>
 </body>
