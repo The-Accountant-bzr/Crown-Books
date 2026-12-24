@@ -821,7 +821,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-24.5';
+var APP_VERSION='2026-12-25.1';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1448,11 +1448,26 @@ function narrHtml(narr,ref,posted){
   else if(parts.length>1){var k=-1;parts.forEach(function(x,i){if(k<0&&i>0&&!/\d/.test(x)&&!/^changes/i.test(x))k=i});if(k>0){name=parts[k];parts.splice(k,1)}}
   return(name?'<b class="nm">'+esc(name)+'</b> ':'')+'<span>'+esc(parts.join(' · ')).replace(/ ([×÷@]) /g,'\u00a0$1\u00a0')+'</span>'+(when?'<div class="dl2">deal of '+esc(when.slice(0,6))+'</div>':'')
 }
+/* Crown's own AED = office cash minus everyone else's money (agents, customers, Aman, RTL ...). Expense accounts, CROWN and RESERVE are Crown's own, so they are not taken off. */
+function crownOwn(d){
+  var cash=d?aedDay(d).close:stockPos(S,'AED'),others=0,list=[];
+  Object.keys(S.accounts).forEach(function(k){var a=S.accounts[k];if(a.cur.indexOf('AED')<0||k==='CROWN'||k==='RESERVE'||a.type==='expense')return;
+    var v=d?bal(S,k,'AED',d):bal(S,k,'AED');if(Math.abs(v)<0.005)return;others+=v;list.push([k,v])});
+  return{cash:r2(cash),others:r2(others),own:r2(cash-others),list:list}
+}
+function crownOwnModal(){
+  var c=crownOwn(),hold=0,owe=0;c.list.forEach(function(x){if(x[1]>0)hold+=x[1];else owe+=-x[1]});
+  modal('<h3>Crown\'s own AED</h3><table class="sheet"><tr><td>Cash in the office</td><td class="n">'+money2(c.cash,'AED')+'</td></tr>'
+   +'<tr><td>Less: money others keep with Crown (IN)</td><td class="n oo">−'+money2(r2(hold),'AED')+'</td></tr>'
+   +'<tr><td>Add: money others owe Crown (OUT)</td><td class="n ii">+'+money2(r2(owe),'AED')+'</td></tr>'
+   +'<tr class="tot"><td>Crown\'s own</td><td class="n">'+oiTxt(c.own,'AED')+'</td></tr></table>'
+   +'<div class="mute" style="margin-top:6px">OUT = Crown has used more than its own money (an overdraft from Aman or agents). IN = Crown has its own money in the office. Expenses, CROWN and RESERVE count as Crown\'s own. DT stock is shown on its own.</div>',null,null,'Close')
+}
 function renderLedger(){
   var aedP=stockPos(S,'AED'),dtP=stockPos(S,'DT'),amB=bal(S,'AMAN','AED'),azB=bal(S,'AZ','INR');
   function stk(n,c){return Math.abs(n)<0.005?nilTxt():'<span class="'+(n<0?'oo':'ii')+'">'+money(n,c)+'</span>'}
   var h='<div class="boxes">'
-   +boxHtml('Crown AED position',stk(aedP,'AED'),'cash in the office','','',tone(aedP))
+   +(function(){var co=crownOwn();return boxHtml('Crown\'s own AED',oiTxt(co.own,'AED'),'tap to see how','crownown','',tone(co.own))})()
    +boxHtml('DT stock',stk(dtP,'DT'),'USDT','dtfold','',tone(dtP))
    +boxHtml('Aman AED',oiTxt(amB,'AED'),'tap for statement','openacct','AMAN',tone(amB))
    +boxHtml('AZ (Aman INR)',oiTxt(azB,'INR'),'tap for statement','openacct','AZ',tone(azB))
@@ -2108,7 +2123,7 @@ function driveCard(){
 /* ----- Boss's phone: view only. It loads the newest backup from Crown's Drive; nothing typed here, nothing sent back. ----- */
 function isViewer(){try{return localStorage.getItem('crown.role')==='boss'}catch(e){return false}}
 var VW={busy:false,file:null,msg:''};
-var VIEW_OK={xcopy:1,mcpick:1,fold:1,openacct:1,stcur:1,stper:1,stmore:1,tbcur:1,tbsort:1,azp:1,dayview:1,findday:1,fndsrc:1,fndmore:1,sheetimg:1,stimg:1,dtfold:1,chdate:1,gotoday:1,settings:1,pick:1,vwrefresh:1,role:1,inrall:1,lock:1};
+var VIEW_OK={crownown:1,xcopy:1,mcpick:1,fold:1,openacct:1,stcur:1,stper:1,stmore:1,tbcur:1,tbsort:1,azp:1,dayview:1,findday:1,fndsrc:1,fndmore:1,sheetimg:1,stimg:1,dtfold:1,chdate:1,gotoday:1,settings:1,pick:1,vwrefresh:1,role:1,inrall:1,lock:1};
 function viewerBar(){
   if(!isViewer())return'';
   var c=drCfg(),t=c.vwAt?new Date(c.vwAt).toLocaleString('en-GB',{timeZone:'Asia/Dubai',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';
@@ -2237,6 +2252,7 @@ document.addEventListener('click',function(e){
   if(a==='edcancel'){V.ed=null;V.edDel=false;V.edMsg='';render(true);return}
   if(a==='eddel'){edDelete();return}
   if(a==='openacct'){V.stmt.acct=v;var ac=S.accounts[v];V.stmt.cur=ac.cur[0];V.fold.lgStmt=true;setTab('ledger');var sc=document.querySelector('[data-fold=lgStmt]');if(sc&&sc.scrollIntoView)sc.scrollIntoView();return}
+  if(a==='crownown'){crownOwnModal();return}
   if(a==='dtfold'){V.fold.lgDT=true;render(true);var dc=document.querySelector('[data-fold=lgDT]');if(dc&&dc.scrollIntoView)dc.scrollIntoView();return}
   if(a==='fndsrc'){V.fndSrc=v;V.fndN=15;render(true);return}
   if(a==='fndmore'){V.fndN=(V.fndN||15)+15;var fr2=$('fndRes');if(fr2)fr2.innerHTML=findHtml(V.fndQ||'');return}
