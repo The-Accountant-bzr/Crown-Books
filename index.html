@@ -776,7 +776,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-24.1';
+var APP_VERSION='2026-12-24.2';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1686,7 +1686,8 @@ function closeDay(){
   if((V.msg||'').trim()||V.blocks.length){toast('Post or clear the message in the Deals box first');return}
   S.closed=S.closed||{};S.closed[d]={at:Date.now(),close:a.close};S.chg=(S.chg||0)+1;
   var td=todayDubai(),nx=nextDay(d);V.date=nx>td?nx:td;V.pinned=V.date!==td;V.rev=false;V.revOk=false;V.dayView='';
-  save();toast('Closed '+fd(d)+'. Now on '+fd(V.date));render()
+  save();render();
+  var dc=drCfg();if(dc.cid&&dc.auto!==false){toast('Closed '+fd(d)+'. Backing up to Drive…');driveBackup(false,function(ok,m){if(!ok&&m!=='busy')toast('Closed '+fd(d)+'. Drive backup NOT done. Back up from Settings.')})}else toast('Closed '+fd(d)+'. Now on '+fd(V.date))
 }
 function renderDay(){
   var d=V.date,ym=monthOf(d),pt=profitTotals(S,ym+'-01',ym+'-31'),pd=profitTotals(S,d,d);
@@ -1757,6 +1758,7 @@ function renderSettings(){
    +'<div style="height:6px"></div><table class="sheet">'+Object.keys(S.accounts).sort().map(function(k){var a=S.accounts[k];return'<tr><td><b>'+esc(k)+'</b>'+(a.aliases&&a.aliases.length?'<div class="mute">also '+esc(a.aliases.join(', '))+'</div>':'')+'</td><td class="mute">'+esc(a.type)+(a.rtl?' · RTL':'')+'<br>'+a.cur.join(' + ')+'</td><td class="act"><button data-act="editacct" data-v="'+esc(k)+'">Edit</button></td></tr>'}).join('')+'</table>',false);
   h+=card('stPlaces','Where cash is: place names','<div class="mute">The boxes shown in "Where cash is" on the AED cash tab. Separate names with commas.</div><input type="text" id="plNames" value="'+esc(S.places.join(', '))+'"><div style="height:8px"></div><button class="btn sec" data-act="saveplaces">Save names</button>',false);
   h+=card('stBak','Backup','<div class="mute">Last backup: '+(S.bak?esc(new Date(S.bak).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})):'never')+'</div><div class="mute" style="margin-top:4px">The backup is one small text file. To share data with Crown\'s bookkeeper: tap Save backup file, send it on WhatsApp as a <b>document</b>, and the other phone taps Restore. Restoring REPLACES everything on that phone. Keep the file private: it holds every balance.</div><div style="height:8px"></div><button class="btn" data-act="backup">Save backup file</button><div style="height:8px"></div><label class="btn sec" style="display:block;text-align:center">Restore from a backup file<input type="file" id="restoreFile" style="display:none"></label>',true);
+  h+=card('stDrive','Google Drive backup',driveCard(),false);
   h+=card('stSafe','Safety copies in this phone','<div class="mute">The app keeps a copy of the books from the start of each of the last 7 days, plus a copy from just before the last edit and the last restore. They live only in this phone. They do not replace the backup file.</div><div id="snapList" style="margin-top:8px" class="mute">Loading…</div>',false);
   h+='<div class="mute" style="text-align:center;margin:14px">Crown Cash Entry beta · version '+APP_VERSION+'</div>';
   return h
@@ -1891,6 +1893,109 @@ function askRestorePw(o,again){
     unlockText(o,pw).then(function(t){restoreText(t)}).catch(function(){askRestorePw(o,true)})
   })
 }
+/* ----- Google Drive backup: Crown's own Drive, a folder this app makes ("Crown backups"); drive.file scope = the app sees only its own files ----- */
+var DR_KEY='crown.drive',DTOK=null;
+function drCfg(){try{return JSON.parse(localStorage.getItem(DR_KEY)||'{}')||{}}catch(e){return{}}}
+function drSave(c){try{localStorage.setItem(DR_KEY,JSON.stringify(c))}catch(e){}}
+function loadGIS(cb){
+  if(window.google&&google.accounts&&google.accounts.oauth2)return cb(true);
+  var sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.async=true;
+  sc.onload=function(){cb(true)};sc.onerror=function(){cb(false)};document.head.appendChild(sc)
+}
+function drToken(interactive,cb){
+  if(DTOK&&DTOK.exp>Date.now()+60000)return cb(DTOK.t);
+  var c=drCfg();if(!c.cid)return cb(null,'Google Drive is not set up');
+  loadGIS(function(ok){
+    if(!ok)return cb(null,'Could not reach Google (no internet?)');
+    try{var done=false;function fin(t,m){if(done)return;done=true;cb(t,m)}
+      var tc=google.accounts.oauth2.initTokenClient({client_id:c.cid,scope:'https://www.googleapis.com/auth/drive.file',
+        callback:function(r){if(r&&r.access_token){DTOK={t:r.access_token,exp:Date.now()+(+r.expires_in||3000)*1000};fin(DTOK.t)}else fin(null,(r&&r.error)||'Sign-in failed')},
+        error_callback:function(e){fin(null,(e&&e.type)||'Sign-in cancelled')}});
+      tc.requestAccessToken({prompt:interactive?'':'none'})
+    }catch(e){cb(null,'Google sign-in failed')}
+  })
+}
+function drFetch(tok,url,method,body,ctype){
+  var h={Authorization:'Bearer '+tok};if(ctype)h['Content-Type']=ctype;
+  return fetch(url,{method:method,headers:h,body:body}).then(function(r){return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}return{st:r.status,j:j,t:t}})}).catch(function(){return{st:0,j:null,t:''}})
+}
+function drMulti(meta,txt){var b='crown'+Date.now();return{type:'multipart/related; boundary='+b,body:'--'+b+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+b+'\r\nContent-Type: text/plain\r\n\r\n'+txt+'\r\n--'+b+'--'}}
+function drErr(st){return st===401?'Sign-in expired':st===0?'No internet':'Drive refused (code '+st+')'}
+function drFolder(tok){
+  var c=drCfg();if(c.folder)return Promise.resolve(c.folder);
+  var q=encodeURIComponent("name='Crown backups' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+  return drFetch(tok,'https://www.googleapis.com/drive/v3/files?q='+q+'&fields=files(id)','GET').then(function(r){
+    if(r.st===200&&r.j&&r.j.files&&r.j.files.length){c.folder=r.j.files[0].id;drSave(c);return c.folder}
+    return drFetch(tok,'https://www.googleapis.com/drive/v3/files','POST',JSON.stringify({name:'Crown backups',mimeType:'application/vnd.google-apps.folder'}),'application/json').then(function(r2){
+      if(r2.st>=200&&r2.st<300&&r2.j&&r2.j.id){c.folder=r2.j.id;drSave(c);return c.folder}throw drErr(r2.st)})
+  })
+}
+function drUpload(tok,name,txt,retry){
+  return drFolder(tok).then(function(fid){
+    var c=drCfg();c.files=c.files||{};
+    function create(){var m=drMulti({name:name,parents:[fid],mimeType:'text/plain'},txt);
+      return drFetch(tok,'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id','POST',m.body,m.type).then(function(r){
+        if(r.st>=200&&r.st<300&&r.j&&r.j.id){var c2=drCfg();c2.files=c2.files||{};c2.files={};c2.files[name]=r.j.id;drSave(c2);return true}
+        if((r.st===404||r.st===400)&&!retry){var c3=drCfg();c3.folder=null;c3.files={};drSave(c3);return drUpload(tok,name,txt,true)}
+        throw drErr(r.st)})}
+    if(c.files[name]){var m=drMulti({},txt);
+      return drFetch(tok,'https://www.googleapis.com/upload/drive/v3/files/'+c.files[name]+'?uploadType=multipart&fields=id','PATCH',m.body,m.type).then(function(r){
+        if(r.st>=200&&r.st<300)return true;if(r.st===404){var c4=drCfg();delete c4.files[name];drSave(c4);return create()}throw drErr(r.st)})}
+    return create()
+  })
+}
+var drBusy=false;
+function driveBackup(interactive,done){
+  if(drBusy){if(done)done(false,'busy');return}
+  drBusy=true;if(interactive)toast('Backing up to Google Drive…');
+  function end(ok,m){drBusy=false;if(done)done(ok,m)}
+  drToken(interactive,function(tok,msg){
+    if(!tok){if(interactive)toast('Drive backup NOT done: '+msg);end(false,msg);return}
+    wrapBackupZ(exportJSON(S)).then(function(txt){return drUpload(tok,'crown-backup-'+todayDubai()+'.txt',txt)}).then(function(){
+      var c=drCfg();c.last=Date.now();drSave(c);S.bak=Date.now();save();toast('Backed up to Google Drive');if(V.tab==='settings')render(true);end(true)
+    }).catch(function(m){m=typeof m==='string'?m:'Drive backup failed';if(m==='Sign-in expired')DTOK=null;toast('Drive backup NOT done: '+m);end(false,m)})
+  })
+}
+function driveList(){
+  var el=$('drList');if(el)el.innerHTML='<div class="mute">Signing in to Google…</div>';
+  drToken(true,function(tok,msg){
+    if(!tok){if(el)el.innerHTML='<div class="flag bad">'+esc(msg)+'</div>';return}
+    drFolder(tok).then(function(fid){
+      var q=encodeURIComponent("'"+fid+"' in parents and trashed=false");
+      return drFetch(tok,'https://www.googleapis.com/drive/v3/files?q='+q+'&orderBy=name%20desc&pageSize=30&fields=files(id,name,size,modifiedTime)','GET')
+    }).then(function(r){
+      if(r.st!==200||!r.j)throw drErr(r.st);
+      var f=r.j.files||[];el=$('drList');if(!el)return;
+      el.innerHTML=f.length?'<table class="sheet">'+f.map(function(x){return'<tr><td>'+esc(x.name.replace(/^crown-backup-|\.txt$/g,''))+'<br><span class="mute">'+(x.size?(x.size/1048576).toFixed(1)+' MB · ':'')+'saved '+esc(new Date(x.modifiedTime).toLocaleString('en-GB',{timeZone:'Asia/Dubai'}))+'</span></td><td class="act"><button data-act="drrest" data-v="'+esc(x.id)+'">Restore</button></td></tr>'}).join('')+'</table>':'<div class="mute">No backups in Crown\'s Drive yet.</div>'
+    }).catch(function(m){el=$('drList');if(el)el.innerHTML='<div class="flag bad">'+esc(typeof m==='string'?m:'Could not read Drive')+'</div>'})
+  })
+}
+function driveRestore(id){
+  toast('Downloading from Google Drive…');
+  drToken(true,function(tok,msg){
+    if(!tok){toast('Not done: '+msg);return}
+    drFetch(tok,'https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+'?alt=media','GET').then(function(r){
+      if(r.st!==200)throw drErr(r.st);return unwrapBackupZ(r.t)
+    }).then(function(u){if(u.err){modal('<h3>Cannot restore</h3><div class="flag bad">'+esc(u.err)+'</div>',null,null,'Close');return}restoreText(u.json)})
+    .catch(function(m){toast('Not done: '+(typeof m==='string'?m:'download failed'))})
+  })
+}
+function driveCard(){
+  var c=drCfg(),ok=!!c.cid;
+  var h='<div class="mute">Backups go into Crown\'s own Google Drive, into a folder this app makes, "Crown backups". One file per day; older days stay there. The app cannot see any other file in that Drive.</div>';
+  h+='<div class="flag '+(ok?(c.last?'okf':'warn'):'warn')+'" style="margin-top:8px">'+(ok?(c.last?'Last Drive backup: '+esc(new Date(c.last).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})):'Set up. Tap Back up to Google Drive to sign in the first time.'):'Not set up yet. Follow the one-time setup below.')+'</div>';
+  if(ok)h+='<div class="two" style="margin-top:8px"><button class="btn" data-act="drback">Back up to Google Drive</button><button class="btn sec" data-act="drlist">Restore from Drive</button></div><div id="drList" style="margin-top:8px"></div>'
+    +'<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="drAuto" style="width:20px;height:20px"'+(c.auto!==false?' checked':'')+'> Back up to Drive by itself when I close a day</label>';
+  h+='<details style="margin-top:10px"'+(ok?'':' open')+'><summary>One-time setup (on a computer, signed in as Crown\'s Google account)</summary><ol class="mute" style="margin:6px 0 6px 18px;padding:0">'
+    +'<li>Open console.cloud.google.com and create a project (any name, e.g. Crown Books).</li>'
+    +'<li>APIs &amp; Services → Library → turn on "Google Drive API".</li>'
+    +'<li>OAuth consent screen → External → add Crown\'s Gmail (and the bookkeeper\'s, if they use another) as test users.</li>'
+    +'<li>Credentials → Create credentials → OAuth client ID → Web application. Under Authorised JavaScript origins add: <b>'+esc(location.origin)+'</b></li>'
+    +'<li>Copy the Client ID and paste it here.</li></ol>'
+    +'<input id="drCid" type="text" autocomplete="off" autocapitalize="off" placeholder="Client ID (ends with .apps.googleusercontent.com)" value="'+esc(c.cid||'')+'">'
+    +(ok?'<button class="btn sec" style="margin-top:8px" data-act="drforget">Disconnect Google Drive</button>':'')+'</details>';
+  return h
+}
 function fillSnaps(){
   var el=$('snapList');if(!el)return;
   if(!DB){el.innerHTML='This phone has no database here, so no safety copies are kept. Back up often.';return}
@@ -1916,6 +2021,8 @@ document.addEventListener('input',function(e){var t=e.target;if(t.id==='fnd'){V.
 document.addEventListener('change',function(e){
   var t=e.target;
   if(t.id==='restoreFile'&&t.files&&t.files[0]){restoreFile(t.files[0]);t.value='';return}
+  if(t.id==='drCid'){var c=drCfg(),v2=t.value.replace(/\s+/g,'');if(v2!==c.cid){c={cid:v2,auto:c.auto}}drSave(c);DTOK=null;if(v2&&!/^\d+-[A-Za-z0-9_]+\.apps\.googleusercontent\.com$/.test(v2))toast('That does not look like a Client ID. It looks like 1234567890-abc123.apps.googleusercontent.com');else if(v2)toast('Client ID saved. Now tap Back up to Google Drive.');render(true);return}
+  if(t.id==='drAuto'){var c5=drCfg();c5.auto=t.checked;drSave(c5);return}
   if(t.id==='revOk'){V.revOk=t.checked;var cn=$('closeNow');if(cn)cn.disabled=!t.checked;return}
   if(t.id==='msg'){V.msg=t.value;return}
   if(t.getAttribute&&t.getAttribute('data-act2')==='stfrom'){V.stmt.from=t.value;render(true);return}
@@ -1981,7 +2088,11 @@ document.addEventListener('click',function(e){
   if(a==='addacct'){addAcct();return}
   if(a==='editacct'){editAcct(v);return}
   if(a==='saveopen'){saveOpening();return}
-  if(a==='backup'){doBackup();return}
+  if(a==='backup'){if(drCfg().cid)driveBackup(true,function(ok){if(!ok)doBackup()});else doBackup();return}
+  if(a==='drback'){driveBackup(true);return}
+  if(a==='drlist'){driveList();return}
+  if(a==='drrest'){driveRestore(v);return}
+  if(a==='drforget'){drSave({});DTOK=null;toast('Google Drive disconnected. Files already in Drive stay there.');render(true);return}
   if(a==='setrate'){
     var rv=+($('dr_'+v).value||0);if(!(rv>0)){toast('Type a rate');return}
     modal('<h3>Use AED rate '+r4(rv)+' for '+esc(fd(v))+'?</h3><div class="mute">It turns the DT profit of that day into AED.</div>','Confirm',function(){S.dayRate[v]=rv;save();toast('Saved');render(true)});return
