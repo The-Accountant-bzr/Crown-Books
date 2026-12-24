@@ -208,6 +208,13 @@ details summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px 0}
 .pic .stmt tr.live td{background:transparent}.pic .stmt tr.alt td,.pic .stmt tr.live.alt td{background:rgba(255,255,255,.045)}
 .pic .stmt tr.live td:first-child{box-shadow:inset 4px 0 0 #e0a43a}}
 .card:has(.pic){padding-left:8px;padding-right:8px}
+
+.vwbar{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#1f4fd8;color:#fff;border-radius:12px;padding:9px 12px;margin:6px 0 10px;font-size:13px}
+.vwbar button{background:#fff;color:#1f4fd8;border:0;border-radius:8px;padding:7px 12px;font-weight:700}
+body.viewer [data-fold=aedNew],body.viewer [data-fold=inrNew],body.viewer [data-fold=dealMsg],body.viewer [data-fold=dyClose],body.viewer [data-fold=aedWhere],body.viewer [data-fold=aedPic]{display:none}
+body.viewer .act button,body.viewer [data-act=delgrp],body.viewer [data-act=editcash],body.viewer [data-act=reopen]{display:none}
+body.viewer .dl.tap{cursor:default}
+body.viewer #nudge{display:none!important}
 </style>
 </head>
 <body>
@@ -776,7 +783,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-24.2';
+var APP_VERSION='2026-12-24.3';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -808,6 +815,8 @@ function dbWrite(json){
 function save(){
   S.chg=Date.now();S.rev=(S.rev||0)+1;
   var json=exportJSON(S);
+  if(isViewer()){if(DB)dbWrite(json);return true}
+  liveSoon();
   if(DB){dbWrite(json);renderNudge();return!dbFail}
   if(!BOOTED)return true;
   try{localStorage.setItem(KEY,json);renderNudge();return true}
@@ -910,7 +919,8 @@ function render(keep){
   renderTop();renderNudge();
   var fn={aed:renderAed,inr:renderInr,deals:renderDeals,ledger:renderLedger,day:renderDay,settings:renderSettings}[V.tab];
   var y=window.pageYOffset;
-  $('app').innerHTML=fn();
+  document.body.classList.toggle('viewer',isViewer());
+  $('app').innerHTML=(V.tab!=='settings'?viewerBar():'')+fn();
   if(V.tab==='deals'&&V.blocks.length)renderPrev();
   if(V.tab==='deals')$('msg').value=V.msg;
   if(V.tab==='settings')fillSnaps();
@@ -1746,7 +1756,8 @@ function lockedOpening(){
    +accOpenTable(true)+'<div class="two" style="margin-top:10px"><button class="btn sec" data-act="lock">Lock again</button><button class="btn" data-act="saveopen">Save</button></div>'
 }
 function renderSettings(){
-  var h=card('stOpen','Opening balances',lockedOpening(),true);
+  if(isViewer())return viewerBar()+card('stRole','This phone',roleCard(),true)+card('stDrive','Google Drive',driveCard(),true);
+  var h=card('stRole','This phone',roleCard(),false)+card('stOpen','Opening balances',lockedOpening(),true);
   h+=card('stAcct','Accounts','<details><summary>Add an account</summary>'
    +'<label class="l">Code</label><input type="text" id="naCode" autocapitalize="characters">'
    +'<label class="l">Type</label><select id="naType"><option value="customer">Customer (AED and INR)</option><option value="agent">Agent (AED only)</option><option value="expense">Expense (one currency)</option></select>'
@@ -1984,7 +1995,7 @@ function driveCard(){
   var c=drCfg(),ok=!!c.cid;
   var h='<div class="mute">Backups go into Crown\'s own Google Drive, into a folder this app makes, "Crown backups". One file per day; older days stay there. The app cannot see any other file in that Drive.</div>';
   h+='<div class="flag '+(ok?(c.last?'okf':'warn'):'warn')+'" style="margin-top:8px">'+(ok?(c.last?'Last Drive backup: '+esc(new Date(c.last).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})):'Set up. Tap Back up to Google Drive to sign in the first time.'):'Not set up yet. Follow the one-time setup below.')+'</div>';
-  if(ok)h+='<div class="two" style="margin-top:8px"><button class="btn" data-act="drback">Back up to Google Drive</button><button class="btn sec" data-act="drlist">Restore from Drive</button></div><div id="drList" style="margin-top:8px"></div>'
+  if(ok&&!isViewer())h+='<div class="two" style="margin-top:8px"><button class="btn" data-act="drback">Back up to Google Drive</button><button class="btn sec" data-act="drlist">Restore from Drive</button></div><div id="drList" style="margin-top:8px"></div>'
     +'<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="drAuto" style="width:20px;height:20px"'+(c.auto!==false?' checked':'')+'> Back up to Drive by itself when I close a day</label>';
   h+='<details style="margin-top:10px"'+(ok?'':' open')+'><summary>One-time setup (on a computer, signed in as Crown\'s Google account)</summary><ol class="mute" style="margin:6px 0 6px 18px;padding:0">'
     +'<li>Open console.cloud.google.com and create a project (any name, e.g. Crown Books).</li>'
@@ -1995,6 +2006,48 @@ function driveCard(){
     +'<input id="drCid" type="text" autocomplete="off" autocapitalize="off" placeholder="Client ID (ends with .apps.googleusercontent.com)" value="'+esc(c.cid||'')+'">'
     +(ok?'<button class="btn sec" style="margin-top:8px" data-act="drforget">Disconnect Google Drive</button>':'')+'</details>';
   return h
+}
+/* ----- Boss's phone: view only. It loads the newest backup from Crown's Drive; nothing typed here, nothing sent back. ----- */
+function isViewer(){try{return localStorage.getItem('crown.role')==='boss'}catch(e){return false}}
+var VW={busy:false,file:null,msg:''};
+var VIEW_OK={fold:1,openacct:1,stcur:1,stper:1,stmore:1,tbcur:1,tbsort:1,azp:1,dayview:1,findday:1,fndsrc:1,fndmore:1,sheetimg:1,stimg:1,dtfold:1,chdate:1,gotoday:1,settings:1,pick:1,vwrefresh:1,role:1,inrall:1,lock:1};
+function viewerBar(){
+  if(!isViewer())return'';
+  var c=drCfg(),t=c.vwAt?new Date(c.vwAt).toLocaleString('en-GB',{timeZone:'Asia/Dubai',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+  return'<div class="vwbar"><div><b>View only</b> · '+(VW.busy?'getting the latest books…':(VW.msg?esc(VW.msg):(t?'books as sent at '+esc(t)+' (Dubai)':'no books loaded yet')))+'</div><button data-act="vwrefresh">Refresh</button></div>'
+}
+function viewerPull(interactive){
+  if(!isViewer()||VW.busy)return;
+  if(!drCfg().cid){VW.msg='Set up Google Drive in Settings first';render(true);return}
+  VW.busy=true;VW.msg='';render(true);
+  function end(m){VW.busy=false;VW.msg=m||'';render(true)}
+  drToken(interactive,function(tok,msg){
+    if(!tok){end(interactive?msg:'Tap Refresh to sign in to Google');return}
+    drFolder(tok).then(function(fid){
+      var q=encodeURIComponent("'"+fid+"' in parents and trashed=false");
+      return drFetch(tok,'https://www.googleapis.com/drive/v3/files?q='+q+'&orderBy=modifiedTime%20desc&pageSize=1&fields=files(id,name,modifiedTime)','GET')
+    }).then(function(r){
+      if(r.st!==200||!r.j)throw drErr(r.st);var f=(r.j.files||[])[0];if(!f)throw'No backups in Crown\'s Drive yet';
+      var c=drCfg();if(c.vwId===f.id&&c.vwMod===f.modifiedTime&&S.post.length){end('');return null}
+      return drFetch(tok,'https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(f.id)+'?alt=media','GET').then(function(r2){
+        if(r2.st!==200)throw drErr(r2.st);return unwrapBackupZ(r2.t)}).then(function(u){
+        if(u.err)throw u.err;var im=importJSON(u.json);if(!im.ok)throw(im.err||'Could not read the books');
+        S=im.ok;if(DB)dbWrite(u.json);var c2=drCfg();c2.vwId=f.id;c2.vwMod=f.modifiedTime;c2.vwAt=Date.parse(f.modifiedTime);drSave(c2);end('')})
+    }).catch(function(m){if(m==='Sign-in expired')DTOK=null;end(typeof m==='string'?m:'Could not get the books')})
+  })
+}
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&isViewer()){var c=drCfg();if(!c.vwTry||Date.now()-c.vwTry>120000){c.vwTry=Date.now();drSave(c);viewerPull(false)}}});
+/* bookkeeper's phone: keep Drive fresh during the day, a few minutes after the last change */
+var liveT=null;
+function liveSoon(){
+  if(isViewer())return;var c=drCfg();if(!c.cid||c.live===false)return;
+  clearTimeout(liveT);liveT=setTimeout(function(){if(DTOK&&DTOK.exp>Date.now()+60000)driveBackup(false)},180000)
+}
+function roleCard(){
+  var vw=isViewer();
+  return'<div class="mute">Who uses this phone?</div><div class="chips" style="margin-top:6px"><button type="button" class="chip'+(vw?'':' on')+'" data-act="role" data-v="bk">Bookkeeper (enters the books)</button><button type="button" class="chip'+(vw?' on':'')+'" data-act="role" data-v="boss">Boss (view only)</button></div>'
+   +(vw?'<div class="mute" style="margin-top:6px">This phone shows the newest backup in Crown\'s Google Drive. Nothing can be entered or changed here. Tap Refresh at the top to get the latest.</div>':'<div class="mute" style="margin-top:6px">The boss\'s phone sees what this phone last sent to Google Drive: when you close a day, when you tap Back up, and a few minutes after a change (if you are signed in).</div>'
+   +'<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="drLive" style="width:20px;height:20px"'+(drCfg().live!==false?' checked':'')+'> Keep the boss up to date during the day</label>')
 }
 function fillSnaps(){
   var el=$('snapList');if(!el)return;
@@ -2022,6 +2075,7 @@ document.addEventListener('change',function(e){
   var t=e.target;
   if(t.id==='restoreFile'&&t.files&&t.files[0]){restoreFile(t.files[0]);t.value='';return}
   if(t.id==='drCid'){var c=drCfg(),v2=t.value.replace(/\s+/g,'');if(v2!==c.cid){c={cid:v2,auto:c.auto}}drSave(c);DTOK=null;if(v2&&!/^\d+-[A-Za-z0-9_]+\.apps\.googleusercontent\.com$/.test(v2))toast('That does not look like a Client ID. It looks like 1234567890-abc123.apps.googleusercontent.com');else if(v2)toast('Client ID saved. Now tap Back up to Google Drive.');render(true);return}
+  if(t.id==='drLive'){var c6=drCfg();c6.live=t.checked;drSave(c6);return}
   if(t.id==='drAuto'){var c5=drCfg();c5.auto=t.checked;drSave(c5);return}
   if(t.id==='revOk'){V.revOk=t.checked;var cn=$('closeNow');if(cn)cn.disabled=!t.checked;return}
   if(t.id==='msg'){V.msg=t.value;return}
@@ -2038,6 +2092,9 @@ document.addEventListener('click',function(e){
   var tab=t.getAttribute('data-tab');if(tab){setTab(tab);return}
   if(t.tagName==='A')e.preventDefault();
   var a=t.getAttribute('data-act'),v=t.getAttribute('data-v'),bi=t.getAttribute('data-b'),ri=t.getAttribute('data-r');
+  if(isViewer()&&!VIEW_OK[a]&&a!=='drforget'){toast('View only. Entries are made on the bookkeeper\'s phone.');return}
+  if(a==='vwrefresh'){viewerPull(true);return}
+  if(a==='role'){if(v==='boss'&&!isViewer()){modal('<h3>Make this the boss\'s phone?</h3><div class="flag warn">This phone will show the books from Crown\'s Google Drive and nothing can be entered here. Its own books will be replaced by the Drive copy.</div><div class="mute">Use this only on the boss\'s phone. Do it on the bookkeeper\'s phone and new entries stop.</div>','Yes, view only',function(){saveExtra('before-restore',exportJSON(S));try{localStorage.setItem('crown.role','boss')}catch(e){}V.tab='ledger';render();viewerPull(true)},'Cancel')}else if(v==='bk'&&isViewer()){modal('<h3>Make this the bookkeeper\'s phone?</h3><div class="flag warn">Only ONE phone should enter the books. If the bookkeeper already uses another phone, keep this one as view only.</div>','Yes, this phone enters the books',function(){try{localStorage.removeItem('crown.role')}catch(e){}render()},'Cancel')}return}
   if(a==='pick'){var inp=t.parentNode.parentNode.querySelector('.acin');inp.value=v;t.parentNode.innerHTML='';inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));return}
   if(a==='aeddir'){V.aed.dir=v;[].forEach.call(document.querySelectorAll('[data-act=aeddir]'),function(x){x.classList.toggle('on',x.getAttribute('data-v')===v)});return}
   if(a==='fold'){var cd=t.closest('.card'),open=cd.classList.contains('folded');cd.classList.toggle('folded',!open);t.querySelector('.fx').textContent=open?'▾':'▸';V.fold[v]=open;saveFold();return}
@@ -2105,7 +2162,7 @@ try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}
 try{if('serviceWorker' in navigator&&/^https?:/.test(location.protocol))navigator.serviceWorker.register('sw.js')}catch(e){}
 var startTab='aed';try{var st0=localStorage.getItem(KEY+'.tab');if(['aed','inr','deals','ledger','day'].indexOf(st0)>=0)startTab=st0}catch(e){}
 document.getElementById('app').innerHTML='<div class="card"><div class="mute">Opening your books…</div></div>';
-boot(function(){setTab(startTab)});
+boot(function(){setTab(isViewer()&&(startTab==='aed'||startTab==='inr'||startTab==='deals')?'ledger':startTab);if(isViewer())viewerPull(false)});
 
 </script>
 </body>
