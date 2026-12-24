@@ -813,7 +813,7 @@ function importJSON(t){
   var x;try{x=JSON.parse(t)}catch(e){return{err:'This file is not a Crown backup (cannot read it).'}}
   if(!x||x.v!==1||!x.accounts||!Array.isArray(x.post)||!Array.isArray(x.moves))return{err:'This file is not a Crown backup.'}
   ['blocks','profits','rates'].forEach(function(k){if(!Array.isArray(x[k]))x[k]=[]});
-  x.dayRate=x.dayRate||{};x.open=x.open||{AED:0,DT:0};x.seq=x.seq||1;x.where=x.where||{};x.closed=x.closed||{};x.months=x.months||{};if(x.accounts&&!x.accounts.RESERVE)x.accounts.RESERVE={code:'RESERVE',type:'partner',cur:['AED','INR'],aliases:[],rtl:false,open:{}};if(x.accounts&&!x.accounts.RTL)x.accounts.RTL={code:'RTL',type:'customer',cur:['AED','INR'],aliases:[],rtl:true,open:{}};if(!Array.isArray(x.places)||!x.places.length)x.places=['Office','Safe','Bank'];
+  x.dayRate=x.dayRate||{};x.open=x.open||{AED:0,DT:0};x.seq=x.seq||1;x.where=x.where||{};x.closed=x.closed||{};x.months=x.months||{};if(x.accounts&&x.accounts.EXP&&x.accounts.EXP.type==='agent'){x.accounts.EXP.type='expense';x.accounts.EXP.cur=['AED']}if(x.accounts&&!x.accounts.RESERVE)x.accounts.RESERVE={code:'RESERVE',type:'partner',cur:['AED','INR'],aliases:[],rtl:false,open:{}};if(x.accounts&&!x.accounts.RTL)x.accounts.RTL={code:'RTL',type:'customer',cur:['AED','INR'],aliases:[],rtl:true,open:{}};if(!Array.isArray(x.places)||!x.places.length)x.places=['Office','Safe','Bank'];
   return{ok:x}
 }
 
@@ -821,7 +821,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-24.4';
+var APP_VERSION='2026-12-24.5';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1766,13 +1766,16 @@ function monthCard(){
 function xn(n){return n?String(r2(n)):''}
 function xRows(kind,from,to){
   var rows=[];function inR(d){return d>=from&&d<=to}
-  if(kind==='aed'){var ds=aedDays().ds.filter(inR);ds.forEach(function(d){aedDay(d).rows.forEach(function(m,i){var b=blockById(S,m.grp),cash=b&&b.type==='aedcash',code,narr;
+  if(kind==='aed'){aedDays().ds.filter(inR).forEach(function(d){aedDay(d).rows.forEach(function(m){var b=blockById(S,m.grp),cash=b&&b.type==='aedcash',code,narr;
       if(cash){var p=postsOfGrp(S,m.grp)[0]||{};code=p.acct;narr=p.narr}else{code=findAcct(S,m.name)||m.name||'';narr=m.narr}
-      rows.push([d,i+1,code,narr||'',m.dir==='out'?xn(m.qty):'',m.dir==='in'?xn(m.qty):'',cash?'cash':'deal'])})})}
-  if(kind==='inr'){var seen={};S.blocks.filter(function(b){return b.type==='inrcash'&&inR(b.date)}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0}).forEach(function(b){var ps=postsOfGrp(S,b.id),o=ps.filter(function(p){return p.dir==='out'})[0],i=ps.filter(function(p){return p.dir==='in'})[0];if(!o||!i)return;seen[b.date]=(seen[b.date]||0)+1;rows.push([b.date,seen[b.date],o.acct,i.acct,xn(o.amt),o.narr||''])})}
-  if(kind==='deals'){S.blocks.filter(function(b){return(b.type==='div'||b.type==='mul')&&inR(b.date)}).forEach(function(b){(b.text||'').split('\n').filter(function(x){return x.trim()}).forEach(function(l,i){rows.push([b.date,b.n||'',i+1,l.trim(),b.origDate||''])})})}
+      rows.push([d,code,narr||'',m.dir==='out'?xn(m.qty):'',m.dir==='in'?xn(m.qty):'',cash?'cash':'deal'])})})}
+  if(kind==='inr'){S.blocks.filter(function(b){return b.type==='inrcash'&&inR(b.date)}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0}).forEach(function(b){var ps=postsOfGrp(S,b.id),o=ps.filter(function(p){return p.dir==='out'})[0],i=ps.filter(function(p){return p.dir==='in'})[0];if(!o||!i)return;rows.push([b.date,o.acct,i.acct,xn(o.amt),o.narr||''])})}
+  if(kind==='deals'){S.blocks.filter(function(b){return(b.type==='div'||b.type==='mul')&&inR(b.date)}).forEach(function(b){(b.text||'').split('\n').filter(function(x){return x.trim()}).forEach(function(l){var L=parseLine(l.trim());
+      if(L.kind==='line'||L.kind==='leftover'||L.kind==='aman'||L.kind==='inr')rows.push([b.date,b.n||'',L.name||(L.kind==='inr'?'AZ':''),L.refName||'',L.vol!=null?String(L.vol):'',L.op==='div'?'÷':'x',L.rate!=null?String(L.rate):'',L.side==='B'?'V':L.side==='S'?'P':'',b.origDate||''])})})}
   if(kind==='post'){S.post.filter(function(p){return inR(p.date)}).sort(byDateId).forEach(function(p){var b=blockById(S,p.grp);rows.push([p.date,p.acct,p.cur,p.dir==='out'?xn(p.amt):'',p.dir==='in'?xn(p.amt):'',p.narr||'',b?({aedcash:'AED cash',inrcash:'INR cash',div:'deal',mul:'deal',monthclose:'month end'}[b.type]||b.type):''])})}
-  if(kind==='acct'){Object.keys(S.accounts).sort().forEach(function(k){var a=S.accounts[k];rows.push([to,k,a.type,a.cur.join('+'),a.cur.indexOf('AED')>=0?String(bal(S,k,'AED')):'',a.cur.indexOf('INR')>=0?String(bal(S,k,'INR')):''])})}
+  if(kind==='chart'){var pd=new Date(from+'T00:00:00Z');pd.setUTCDate(pd.getUTCDate()-1);pd=pd.toISOString().slice(0,10);
+    Object.keys(S.accounts).sort().forEach(function(k){var a=S.accounts[k],ae=a.cur.indexOf('AED')>=0?bal(S,k,'AED',pd):0,ie=a.cur.indexOf('INR')>=0?bal(S,k,'INR',pd):0;
+      rows.push([k,a.type,ae<0?xn(-ae):'',ae>0?xn(ae):'',ie<0?xn(-ie):'',ie>0?xn(ie):'',from])})}
   return rows
 }
 function xCopy(kind,from,to,label){
@@ -1784,9 +1787,10 @@ function xCopy(kind,from,to,label){
 function excelCard(d){
   var m=d.slice(0,7),f=m+'-01',l=lastDayOf(m);
   function b(k,l2,from,to){return'<button class="btn sec sm" data-act="xcopy" data-v="'+k+'|'+from+'|'+to+'|'+l2+'">'+l2+'</button>'}
-  return'<div class="mute">Copies rows ready to paste into the Crown Excel book (a second backup). Paste each into the first empty row of the sheet with the same name.</div>'
-   +'<div style="margin-top:8px"><b>'+esc(fd(d))+'</b></div><div class="two" style="margin-top:6px">'+b('aed','AED Cash Book',d,d)+b('inr','INR Cash Book',d,d)+'</div><div class="two" style="margin-top:6px">'+b('deals','Deal Lines',d,d)+b('post','Postings',d,d)+'</div>'
-   +'<div style="margin-top:10px"><b>Whole of '+esc(fd(f).slice(3))+'</b></div><div class="two" style="margin-top:6px">'+b('post','Postings',f,l)+b('acct','Accounts',f,l)+'</div>'
+  return'<div class="mute">One Excel book per month. Start of the month: paste Chart of Accounts once. Every day: paste the four day sheets into the first empty row. The Ledger and Trial Balance sheets then work by themselves.</div>'
+   +'<div style="margin-top:10px"><b>Start of '+esc(fd(f).slice(3))+'</b></div><div style="margin-top:6px">'+b('chart','Chart of Accounts',f,l)+'</div>'
+   +'<div style="margin-top:10px"><b>'+esc(fd(d))+'</b></div><div class="two" style="margin-top:6px">'+b('aed','AED Cash Book',d,d)+b('inr','INR Cash Book',d,d)+'</div><div class="two" style="margin-top:6px">'+b('deals','Deals',d,d)+b('post','Postings',d,d)+'</div>'
+   +'<div style="margin-top:10px"><b>Missed some days?</b></div><div style="margin-top:6px">'+b('post','Postings for all of '+esc(fd(f).slice(3)),f,l)+'</div>'
 }
 function renderDay(){
   var d=V.date,ym=monthOf(d),pt=profitTotals(S,ym+'-01',ym+'-31'),pd=profitTotals(S,d,d);
@@ -1900,11 +1904,14 @@ function editAcct(code){
   var a=S.accounts[code];if(!a)return;
   var h='<h3>'+esc(code)+'</h3><label class="l">Other names (comma separated)</label><input type="text" id="eaAl" value="'+esc((a.aliases||[]).join(', '))+'">';
   a.cur.forEach(function(c){h+=V.unlock?'<label class="l">Opening '+c+' (+ we owe them, − they owe us)</label><input type="number" inputmode="decimal" step="any" id="eaO'+c+'" value="'+((a.open&&a.open[c])||0)+'">':'<div class="lockrow"><span>Opening '+c+' (locked)</span><b>'+money2((a.open&&a.open[c])||0,c)+'</b></div>'});
+  if(a.type!=='partner')h+='<label class="l">Type</label><select id="eaType">'+[['customer','Customer (AED and INR)'],['agent','Agent (AED only)'],['expense','Expense (counts against profit)']].map(function(o){return'<option value="'+o[0]+'"'+(a.type===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>';
   if(a.type!=='partner')h+='<label class="mute"><input type="checkbox" id="eaRtl"'+(a.rtl?' checked':'')+'> Retail (RTL)</label><div style="height:12px"></div><button class="btn sec" style="color:var(--bad)" data-act="delacct" data-v="'+esc(code)+'">Delete this account</button>';
   modal(h,'Save',function(){
     var al=$('eaAl').value.split(',').map(normCode).filter(Boolean),bad='';
     al.forEach(function(x){var f=findAcct(S,x);if(f&&f!==code)bad=x});
     if(bad){toast(bad+' is already used');return false}
+    var nt=$('eaType')?$('eaType').value:a.type;
+    if(nt!==a.type){var ncur=nt==='customer'?['AED','INR']:['AED'];if(ncur.indexOf('INR')<0&&a.cur.indexOf('INR')>=0&&Math.abs(bal(S,code,'INR'))>=0.005){toast(code+' has an INR balance. Clear it before making it '+nt);return false}a.type=nt;a.cur=ncur;a.open=a.open||{};ncur.forEach(function(c){if(a.open[c]==null)a.open[c]=0});S.rev=(S.rev||0)+1}
     a.aliases=al;if(V.unlock)a.cur.forEach(function(c){a.open[c]=r2(+$('eaO'+c).value||0)});
     if($('eaRtl'))a.rtl=$('eaRtl').checked;
     save();toast('Saved');render(true)
