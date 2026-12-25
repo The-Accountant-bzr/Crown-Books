@@ -821,7 +821,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-25.2';
+var APP_VERSION='2026-12-25.3';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1482,6 +1482,7 @@ function crownOwnCard(){
   h+='<tr class="cls"><td colspan="2">Closing</td><td class="n oo">'+(tO?money2(r2(tO),'AED'):'')+'</td><td class="n ii">'+(tI?money2(r2(tI),'AED'):'')+'</td><td class="n">'+signed(L.close,'AED')+'</td></tr></table></div>'
    +'<div class="note">OUT = Crown paid out (expense, stock bought, money given). IN = Crown received (profit, stock sold, money taken in). Minus balance = Crown has used more than its own money.</div></div>'
    +'<div class="flag '+(L.close<0?'bad':'okf')+' big"><b>Crown\'s own AED: '+esc(oiPlain(L.close))+'</b></div>'
+   +(function(){var due=r2(owe);var cs=r2(L.close-due);return'<table class="sheet" style="margin-top:8px"><tr><td>Crown\'s own AED (all)</td><td class="n">'+oiTxt(L.close,'AED')+'</td></tr><tr><td>Less: still owed to Crown, not yet paid in</td><td class="n oo">−'+money2(due,'AED')+'</td></tr><tr class="tot"><td>Crown\'s cash in the office, free to sell</td><td class="n">'+oiTxt(cs,'AED')+'</td></tr></table><div class="mute">A deal makes the AED Crown\'s at once, but Crown can only sell it after the person pays it in. OUT here means Crown\'s own cash is not enough: the cash in the drawer belongs to others.</div>'})()
    +'<div class="mute" style="margin-top:6px">Check: office cash '+money2(c.cash,'AED')+' − others keep with Crown '+money2(r2(hold),'AED')+' + others owe Crown '+money2(r2(owe),'AED')+' = '+esc(oiPlain(c.own))+'</div>';
   return h
 }
@@ -1498,7 +1499,7 @@ function renderLedger(){
   var aedP=stockPos(S,'AED'),dtP=stockPos(S,'DT'),amB=bal(S,'AMAN','AED'),azB=bal(S,'AZ','INR');
   function stk(n,c){return Math.abs(n)<0.005?nilTxt():'<span class="'+(n<0?'oo':'ii')+'">'+money(n,c)+'</span>'}
   var h='<div class="boxes">'
-   +(function(){var co=crownOwn();return boxHtml('Crown\'s own AED',oiTxt(co.own,'AED'),'tap for its ledger','crownown','',tone(co.own))})()
+   +(function(){var co=crownOwn(),due=0;co.list.forEach(function(x){if(x[1]<0)due+=-x[1]});var cs=r2(co.own-due);return boxHtml('Crown\'s own AED',oiTxt(co.own,'AED'),'cash to sell: '+(Math.abs(cs)<0.005?'NIL':(cs<0?'OUT ':'')+money2(Math.abs(cs),'AED')),'crownown','',tone(co.own))})()
    +boxHtml('DT stock',stk(dtP,'DT'),'USDT','dtfold','',tone(dtP))
    +boxHtml('Aman AED',oiTxt(amB,'AED'),'tap for statement','openacct','AMAN',tone(amB))
    +boxHtml('AZ (Aman INR)',oiTxt(azB,'INR'),'tap for statement','openacct','AZ',tone(azB))
