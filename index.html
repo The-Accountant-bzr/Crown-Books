@@ -331,6 +331,8 @@ var GEN=new RegExp('^(.*?)\\s*[-–:]?\\s*(?:([\\d][\\d,]*(?:\\.\\d+)?)\\s*)?'+O
 function parseLine(raw){
   var s=raw.replace(/ /g,' ').replace(/️/g,'').trim();
   var L={raw:raw.trim(),kind:'bad',name:'',via:null,rtl:false,vol:null,rate:null,op:null,letter:null,flags:[],side:null,cur:null,settle:'INR',inr:null,other:'',seg:0,row:0};
+  var tf=s.match(/^(.+?)\s*[-–]\s*([\d,]+(?:\.\d+)?)\s*(py|pay|paid)?\s*(?:\(\s*comm?\.?\s*:?\s*([\d,]+(?:\.\d+)?)\s*\))?\s*(?:[-–.]\s*)?([pv])?\s*$/i);
+  if(tf&&(tf[3]||tf[4]!=null)&&!/[÷➗x×✖*@]/i.test(tf[1].replace(/[a-z]/gi,''))){L.kind='trf';L.name=normCode(tf[1]);L.vol=numTok(tf[2]).v;L.comm=tf[4]!=null?numTok(tf[4]).v:0;L.letter=tf[5]?tf[5].toLowerCase():null;L.side=L.letter==='p'?'S':L.letter==='v'?'B':null;L.cur='INR';return L}
   var m=s.match(/^az\s*[-–:.]?\s*([\d,]+(?:\.\d+)?)\s*inr\s*(rcvd|received|rec|paid)\b/i);
   if(m){L.kind='inr';L.vol=numTok(m[1]).v;L.dirw=/paid/i.test(m[2])?'paid':'rcvd';return L}
   m=s.match(/^(.+?)\s+(?:crown\s+aed|crown|aed)\s+(sale|sell|sold|purchase|buy|bought)\s+([\d,]+(?:\.\d+)?)\s*([a-z]*)\s*@\s*([\d][\d,./]*)/i);
@@ -385,7 +387,8 @@ function finishBlock(b){
     if(L.kind==='line'||L.kind==='azblank'){if(L.op==='div'||L.kind==='azblank')nd++;else nm++}
     else if(L.kind==='aman')nm++;
   });
-  b.type=nd&&nm?'mixed':nd?'div':nm?'mul':'none';
+  var ntf=b.lines.filter(function(L){return L.kind==='trf'}).length;
+  b.type=ntf?(nd||nm?'mixed':'trf'):nd&&nm?'mixed':nd?'div':nm?'mul':'none';
   if(b.type==='mixed')b.err='This group mixes ➗ and ✖ lines. Split it into two groups.';
   if(b.type==='none'&&!b.lines.every(function(L){return L.kind==='bad'}))b.err=b.err||'No deal lines found in this group.';
   b.lines.forEach(function(L){
@@ -416,6 +419,7 @@ function parseMessage(text,todayStr){
     var tm=t.match(/^[*_~\s]*changes?\b\s*(?:\(\s*([^)]*?)\s*\))?[*_~\s:.\-]*$/i);
     if(tm&&cur&&cur.lines.length){var pn=cur.n;start(cur.date,pn?String(pn).replace(/[a-z]$/,'')+'b':null);cur.title='Changes'+(tm[1]?' ('+tm[1]+')':'');return}
     if(!cur)start(todayStr,null);
+    if(/^\(/.test(t)&&cur.lines.length&&!blank){var pv=cur.lines.pop();t=pv.raw+' '+t;var L0=parseLine(t);L0.seg=pv.seg;L0.row=pv.row;cur.lines.push(L0);return}
     if(blank){seg++;blank=false}
     var L=parseLine(t);L.seg=seg;L.row=cur.lines.length;cur.lines.push(L)
   });
@@ -446,6 +450,23 @@ function planBlock(S,b){
     if(L.flags.indexOf('slash')>=0&&!L.okRate)warn('The rate has a slash. It was read as '+L.rate+'. Check it, then tick "rate is right".',L);
     L.flags.forEach(function(f){if(f==='k10')P.info.push('The boss wrote '+L.kvol+'k. Read as '+money(L.vol,'AED')+' AED (his rule: 100k = 1,000).');if(f.indexOf('suffix:')===0)err('The volume has "'+f.slice(7)+'" after it. Type the full number.',L);if(f==='wordside')P.info.push('The line says "aed '+(L.sideWord==='S'?'sale':'purchase')+'" but is marked '+String(L.letter).toUpperCase()+'. Read as '+(L.sideWord==='S'?'a sale (Crown sells)':'a purchase (Crown buys)')+'.');if(f==='tail')err('Extra numbers after the rate. The line may be broken. Fix the text.',L)})
   });
+  if(b.type==='trf'){
+    var tl=b.lines.filter(function(L){return L.kind==='trf'}),tp=0,tv=0,cp=0,cv=0;
+    tl.forEach(function(L){
+      if(L.side==='S')L.letter='p';else if(L.side==='B')L.letter='v';
+      if(!L.letter){err('Choose P (the person who received the INR, owes Crown) or V (the person who gave the INR, Crown owes him) for '+L.name+'.',L);return}
+      var amt=r2(L.vol+L.comm),narr='Transfer '+money(L.vol,'INR')+(L.comm?' + comm '+money(L.comm,'INR'):'');
+      if(L.letter==='p'){tp+=L.vol;cp+=L.comm;post(L.name,'INR','out',amt,narr,L)}else{tv+=L.vol;cv+=L.comm;post(L.name,'INR','in',amt,narr,L)}
+    });
+    tp=r2(tp);tv=r2(tv);P.tally.push({lines:[['Received by P (owes Crown)',tp],['Given by V (Crown owes)',tv]],cur:'INR',ok:Math.abs(tp-tv)<=0.005,diff:r2(tp-tv),note:'Commission: in '+money(cp,'INR')+', out '+money(cv,'INR')+', profit '+money(r2(cp-cv),'INR')+' INR'});
+    if(Math.abs(tp-tv)>0.005)err('P total '+money(tp,'INR')+' and V total '+money(tv,'INR')+' do not match. The amount given and received must be the same.');
+    var pr=r2(cp-cv);P.profitINR=pr;
+    if(pr<0)warn('Crown loses '+money(-pr,'INR')+' commission on this transfer. Check P and V: the boss may have swapped them.');
+    var rr=anyAedRate(S,date);P.profitRate=rr||null;P.profitAED=pr&&rr?r2(pr/rr):(pr?null:0);
+    if(pr&&!rr)P.info.push('Commission profit ₹'+money(pr,'INR')+' is kept in INR until an AED rate exists that day.');
+    P.info.push('INR transfer: commission profit '+money(pr,'INR')+' INR.');
+    return fin()
+  }
   if(b.type!=='div'&&b.type!=='mul')return fin();
   var lines=b.lines.filter(function(L){return L.kind==='line'||L.kind==='azblank'||L.kind==='aman'});
   var infoLine=b.lines.filter(function(L){return L.kind==='inr'});
@@ -612,7 +633,7 @@ function commitPlan(S,b,P,meta){
   P.posts.forEach(function(p){S.post.push({id:nextId(S),grp:gid,acct:p.acct,cur:p.cur,dir:p.dir,amt:p.amt,narr:p.narr,date:p.date})});
   P.moves.forEach(function(m){S.moves.push({id:nextId(S),grp:gid,date:m.date,cur:m.cur,dir:m.dir,qty:m.qty,rate:m.rate,layer:m.layer,consume:m.consume,pos:m.pos,name:m.name,viaAed:m.viaAed||false,xr:m.xr||null,narr:m.narr})});
   P.rates.forEach(function(r){S.rates.push({date:r.date,aed:r.aed,rate:r.rate,grp:gid})});
-  if(P.profitAED!=null)S.profits.push({id:nextId(S),grp:gid,date:b.date,aed:P.profitAED});
+  if(P.profitAED!=null||P.profitINR)S.profits.push({id:nextId(S),grp:gid,date:b.date,aed:P.profitAED,inr:P.profitINR!=null?P.profitINR:undefined,rate:P.profitRate||undefined});
   var txt='',ps=null;(b.lines||[]).forEach(function(L,i){if(i){txt+=(L.seg!==ps?'\n\n':'\n')}txt+=L.raw;ps=L.seg});
   S.blocks.push(Object.assign({id:gid,date:b.date,n:b.n||null,hash:b.hash||null,type:b.type,text:txt,at:Date.now(),title:b.title||null,origDate:b.origDate||null,opts:(b.lines||[]).map(function(L){return{inr:L.inr||null,other:L.other||'',okRate:!!L.okRate,okSettle:!!L.okSettle}})},meta||{}));
   S.chg=Date.now();return gid
@@ -685,7 +706,7 @@ function planMonthClose(S,m,today){
   var prevOpen=null;Object.keys(S.months||{}).length&&(function(){var ds={};S.post.forEach(function(p){if(p.date<from)ds[p.date.slice(0,7)]=1});Object.keys(ds).sort().forEach(function(k){if(!S.months[k]&&!prevOpen)prevOpen=k})})();
   if(prevOpen)P.errors.push({m:'Close '+prevOpen+' first. Months are closed in order.'});
   var ps=profitSummary(S,from,to);P.ps=ps;
-  var gross=r2(ps.deal+ps.dt),narr='Profit for '+fd(from).slice(3);
+  var gross=r2(ps.deal+ps.dt+(ps.comm||0)),narr='Profit for '+fd(from).slice(3);
   function post(code,cur,dir,amt,n){if(Math.abs(amt)<0.005)return;P.posts.push({acct:code,cur:cur,dir:dir,amt:r2(Math.abs(amt)),narr:n,date:to,row:-1})}
   post('RESERVE','AED',gross>=0?'in':'out',gross,narr+' (deals '+ps.deal.toFixed(2)+', DT '+ps.dt.toFixed(2)+')');
   var expT={AED:0,INR:0};
@@ -749,7 +770,7 @@ function dayRate(S,date){
 }
 function profitLines(S){
   var f=fifo(S),out=[];
-  S.profits.forEach(function(p){out.push({date:p.date,kind:'group',aed:p.aed,inr:null,text:'Division group profit',grp:p.grp})});
+  S.profits.forEach(function(p){var aed=p.aed;if(aed==null&&p.inr){var d=dayRate(S,p.date);if(d)aed=r2(p.inr/d.rate)}out.push({date:p.date,kind:p.inr!=null?'comm':'group',aed:aed,inr:p.inr!=null?p.inr:null,text:p.inr!=null?'Transfer commission':'Division group profit',grp:p.grp})});
   f.matches.forEach(function(m){
     var rate=null,aed=null,note='';
     if(m.cur==='AED'){var r=avgSaleRate(S,m.grp,'AED');if(r){rate=r;aed=r2(m.profitINR/r)}}
@@ -770,11 +791,11 @@ function profitTotals(S,from,to){
 
 /* profit summary: deals, DT, commission, expenses, net (AED) */
 function profitSummary(S,from,to){
-  var pl=profitLines(S),deal=0,dt=0,pend=0,exp=0,expInr=0;
+  var pl=profitLines(S),deal=0,dt=0,pend=0,exp=0,expInr=0,comm=0;
   pl.lines.forEach(function(x){
     if(from&&x.date<from)return;if(to&&x.date>to)return;
     if(x.aed==null){pend+=x.inr||0;return}
-    if(x.kind==='fifo'&&x.cur==='DT')dt+=x.aed;else deal+=x.aed
+    if(x.kind==='comm')comm+=x.aed;else if(x.kind==='fifo'&&x.cur==='DT')dt+=x.aed;else deal+=x.aed
   });
   S.post.forEach(function(p){
     var a=S.accounts[p.acct];if(!a||a.type!=='expense')return;
@@ -783,8 +804,8 @@ function profitSummary(S,from,to){
     var v=p.dir==='out'?p.amt:-p.amt;
     if(p.cur==='AED')exp+=v;else expInr+=v
   });
-  deal=r2(deal);dt=r2(dt);exp=r2(exp);
-  return{deal:deal,dt:dt,comm:0,exp:exp,expInr:r2(expInr),pendInr:r2(pend),net:r2(deal+dt-exp)}
+  deal=r2(deal);dt=r2(dt);exp=r2(exp);comm=r2(comm);
+  return{deal:deal,dt:dt,comm:comm,exp:exp,expInr:r2(expInr),pendInr:r2(pend),net:r2(deal+dt+comm-exp)}
 }
 
 /* ---------- statements ---------- */
@@ -821,7 +842,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-25.3';
+var APP_VERSION='2026-12-25.4';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1114,7 +1135,8 @@ function dealRows(list,ro){
     var rows=raws.map(function(raw,li){
       var L=parseLine(raw);
       if(L.kind!=='line'){
-        var cell=L.kind==='leftover'?'<b>'+esc(L.name)+'</b> '+(L.vol!=null?money(L.vol,L.cur):'')+' '+L.cur+(L.letter?' '+L.letter.toUpperCase():'')+' <span class="mute">stays in stock</span>':esc(raw);
+        var tp=L.kind==='trf'?ps.filter(function(p){return !used[p.id]&&p.acct===findAcct(S,L.name)})[0]:null;if(tp)used[tp.id]=1;
+        var cell=L.kind==='trf'?'<b>'+esc(L.name)+'</b> ₹'+money(L.vol,'INR')+(L.comm?' + comm '+money(L.comm,'INR'):'')+' '+(L.letter||'').toUpperCase()+(tp?' → '+res(tp):''):L.kind==='leftover'?'<b>'+esc(L.name)+'</b> '+(L.vol!=null?money(L.vol,L.cur):'')+' '+L.cur+(L.letter?' '+L.letter.toUpperCase():'')+' <span class="mute">stays in stock</span>':esc(raw);
         return lnWrap('<div class="dl wide'+(ro?'':' tap')+'"'+lnAttr(b,li,ro)+'>'+cell+'</div>',b,li,ro)
       }
       var pp=null;ps.forEach(function(p){if(!pp&&!used[p.id]&&p.acct===L.name){pp=p;used[p.id]=1}});
@@ -1124,7 +1146,7 @@ function dealRows(list,ro){
       return lnWrap('<div class="dl'+(ro?'':' tap')+'"'+lnAttr(b,li,ro)+'><b class="ell">'+esc(L.refName?L.name+' · '+L.refName:(L.via==='AZ'?'AZ · ':'')+L.name)+'</b><span class="n">'+money(L.vol,'AED')+'</span><span class="fn">'+(L.op==='mul'?'×':'÷')+'</span><span class="n">'+(L.rate!=null?r4(L.rate):'')+'</span><span class="pv">'+pv+'</span><span class="n">'+r+'</span></div>',b,li,ro)
     });
     var extra=ps.filter(function(p){return!used[p.id]}).map(function(p){return'<div class="dl wide"><span class="mute">Also posted</span> '+esc(p.acct)+' '+res(p)+'</div>'}).join('');
-    return'<div class="drow ok"><div class="dtop"><b>'+esc(fd(b.date))+(b.n?' · group '+esc(b.n):'')+' · '+(b.type==='mul'?'✖':'➗')+'</b><span class="ell"></span>'+(ro?'':delBtn(b.id))+'</div>'
+    return'<div class="drow ok"><div class="dtop"><b>'+esc(fd(b.date))+(b.n?' · group '+esc(b.n):'')+' · '+(b.type==='mul'?'✖':b.type==='trf'?'₹ transfer':'➗')+'</b><span class="ell"></span>'+(ro?'':delBtn(b.id))+'</div>'
      +(ro?'':'<div class="mute" style="margin:2px 0 4px">Tap a line to correct it.</div>')+(raws.some(function(r){return parseLine(r).kind==='line'})?'<div class="dl dh"><span>Code</span><span class="n">Volume</span><span class="fn">Fn</span><span class="n">Rate</span><span class="pv">P/V</span><span class="n">Result</span></div>':'')
      +rows.join('')+extra+'</div>'
   }).join('')
@@ -1241,7 +1263,7 @@ function editCash(gid){
   edOpen(b.type==='inrcash'?'inr':'aed',gid,null,b.date)
 }
 function renderDeals(){
-  var all=S.blocks.filter(function(b){return b.type==='div'||b.type==='mul'}).sort(function(a,b){return b.at-a.at});
+  var all=S.blocks.filter(function(b){return b.type==='div'||b.type==='mul'||b.type==='trf'}).sort(function(a,b){return b.at-a.at});
   var today=all.filter(function(b){return b.date===V.date});
   var paste='<textarea id="msg" rows="8" placeholder="Paste the WhatsApp deal message here"></textarea>'
    +'<div class="two" style="margin-top:8px"><button class="btn" data-act="readmsg">Read message</button><button class="btn sec" data-act="clearmsg">Clear</button></div>';
@@ -1271,7 +1293,8 @@ function rowHtml(bi,b,P,L){
   var isAmanLine=k==='aman'||findAcct(S,L.name)==='AMAN';
   var h='<div class="drow'+(okRow?' ok':'')+'"><div class="dtop"><b>'+(L.side==='B'?'Purchase':L.side==='S'?'Sale':'Line')+'</b><span class="mute ell">'+esc(L.raw)+'</span></div>';
   var sideSel=selIn(bi,L,'side','P/V',L.side||'',[['','?'],['S','P'],['B','V']]);
-  if(k==='azblank'){h+='<div class="dgrid g2">'+fieldIn(bi,L,'name','Code',L.name)+sideSel+'</div><div class="mute" style="margin-top:6px">AZ line with no volume: the app fills it with the total of the sale lines.</div>'}
+  if(k==='trf'){h=h.replace('<b>Sale</b>','<b>P · received the INR</b>').replace('<b>Purchase</b>','<b>V · gave the INR</b>');h+='<div class="dgrid g4">'+fieldIn(bi,L,'name','Code',L.name)+fieldIn(bi,L,'vol','Amount ₹',L.vol,'number')+fieldIn(bi,L,'comm','Comm ₹',L.comm,'number')+sideSel+'</div>'}
+  else if(k==='azblank'){h+='<div class="dgrid g2">'+fieldIn(bi,L,'name','Code',L.name)+sideSel+'</div><div class="mute" style="margin-top:6px">AZ line with no volume: the app fills it with the total of the sale lines.</div>'}
   else{
     var mulLine=b.type==='mul'&&k==='line';
     h+=(L.refName?'<div class="mute" style="margin-bottom:4px">'+(L.via==='AZ'&&L.inr==='pending'?'Not paid yet: the INR goes on <b>'+esc(L.refName.toUpperCase().replace(/\./g,'-'))+'</b>\'s own INR ledger and shows under AZ pendings.':'Posts to <b>'+esc(L.name)+'</b>. The name <b>'+esc(L.refName)+'</b> is shown in the narration.')+'</div>':'')+'<div class="dgrid '+(k==='aman'?'g3':mulLine?'g5':'g4')+'">'+fieldIn(bi,L,'name','Code',L.name)+fieldIn(bi,L,'vol',b.type==='div'?'Vol (INR)':'Volume',L.vol,'number')+fieldIn(bi,L,'rate','Rate',L.rate,'number')+(k==='aman'?'':sideSel);
@@ -1300,7 +1323,7 @@ function renderPrev(){
   var host=$('prev');if(!host)return;
   host.innerHTML=V.blocks.map(function(b,bi){
     var P=planBlock(S,b);V.plans[bi]=P;
-    var h='<div class="card" data-blk="'+bi+'"><div class="bhead"><b>'+esc(fd(b.date))+' · group '+esc(b.n||bi+1)+' · '+(b.type==='div'?'➗ division':b.type==='mul'?'✖ multiplication':'?')+'</b><span class="pill'+(P.ok?' ok':'')+'">'+(P.ok?'ready':'fix')+'</span></div>';
+    var h='<div class="card" data-blk="'+bi+'"><div class="bhead"><b>'+esc(fd(b.date))+' · group '+esc(b.n||bi+1)+' · '+(b.type==='div'?'➗ division':b.type==='mul'?'✖ multiplication':b.type==='trf'?'₹ INR transfer':'?')+'</b><span class="pill'+(P.ok?' ok':'')+'">'+(P.ok?'ready':'fix')+'</span></div>';
     P.errors.forEach(function(e){if(e.row<0)h+='<div class="flag bad">'+esc(e.m)+'</div>'});
     P.warns.forEach(function(e){if(e.row<0)h+='<div class="flag warn">'+esc(e.m)+'</div>'});
     b.lines.forEach(function(L){h+=rowHtml(bi,b,P,L)});
@@ -1326,6 +1349,7 @@ function editField(bi,ri,f,val,checked){
   if(ri==null){if(f==='allowDup')b.allowDup=checked;renderPrev();return}
   var L=b.lines[ri];
   if(f==='name'||f==='other'){L[f]=normCode(val)}
+  else if(f==='comm'){var cn=numTok(val);L.comm=cn.v===null?0:cn.v}
   else if(f==='vol'||f==='rate'){var n=numTok(val);L[f]=n.v===null?null:n.v;if(f==='rate'){L.okRate=true;L.flags=L.flags.filter(function(x){return x!=='slash'});}}
   else if(f==='side')L.side=val||null;
   else if(f==='cur'){L.cur=val||null}
@@ -1372,7 +1396,7 @@ function entryList(src){
 function entryList0(src){
   var bl={};S.blocks.forEach(function(b){bl[b.id]=b});
   var out=[];
-  function isDeal(b){return b&&(b.type==='div'||b.type==='mul')}
+  function isDeal(b){return b&&(b.type==='div'||b.type==='mul'||b.type==='trf')}
   S.moves.forEach(function(m){
     var b=bl[m.grp];
     if(m.cur==='AED'&&m.pos&&b&&b.type==='aedcash'){
@@ -1705,12 +1729,12 @@ function daysList(){
   var ds=Object.keys(set).sort().reverse().slice(0,60);
   if(!ds.length)return'<div class="mute">No posted days yet.</div>';
   return'<div class="scroll"><table class="sheet"><tr><th>Date</th><th>Entries</th><th class="n">AED cash</th><th></th></tr>'+ds.map(function(dt){
-    var bl=blocksOn(S,dt),nd=bl.filter(function(b){return b.type==='div'||b.type==='mul'}).length,na=bl.filter(function(b){return b.type==='aedcash'}).length,ni=bl.filter(function(b){return b.type==='inrcash'}).length,c=aedDay(dt).close,n=(isClosed(dt)?'<span class="ii">closed</span> · ':'')+'<span class="mute">'+na+' cash · '+nd+' deals'+(ni?' · '+ni+' INR':'')+'</span>';
+    var bl=blocksOn(S,dt),nd=bl.filter(function(b){return b.type==='div'||b.type==='mul'||b.type==='trf'}).length,na=bl.filter(function(b){return b.type==='aedcash'}).length,ni=bl.filter(function(b){return b.type==='inrcash'}).length,c=aedDay(dt).close,n=(isClosed(dt)?'<span class="ii">closed</span> · ':'')+'<span class="mute">'+na+' cash · '+nd+' deals'+(ni?' · '+ni+' INR':'')+'</span>';
     return'<tr><td class="dd"><b>'+esc(fd(dt))+'</b></td><td>'+n+'</td><td class="n">'+money2(c,'AED')+'</td><td class="act"><button data-act="dayview" data-v="'+dt+'">'+(V.dayView===dt?'Viewing':'View')+'</button></td></tr>'
   }).join('')+'</table></div>'
 }
 function dayViewCard(dt){
-  var a=aedDay(dt),ni=inrDay(dt),deals=blocksOn(S,dt).filter(function(b){return b.type==='div'||b.type==='mul'}).sort(function(x,y){return x.at-y.at});
+  var a=aedDay(dt),ni=inrDay(dt),deals=blocksOn(S,dt).filter(function(b){return b.type==='div'||b.type==='mul'||b.type==='trf'}).sort(function(x,y){return x.at-y.at});
   var h=(V.dayFrom?'<div class="flag okf">From your search: <b>'+esc(V.dayFrom)+'</b></div>':'')+'<div class="two" style="margin-bottom:10px"><button class="btn sec" data-act="dayclose">Close view</button><button class="btn" data-act="reopen" data-v="'+dt+'">Reopen to edit</button></div><div class="two"><div class="box"><label>Opening cash</label><b>'+money2(a.open,'AED')+'</b></div><div class="box"><label>Closing cash</label><b>'+money2(a.close,'AED')+'</b></div></div>'
    +'<h2 style="margin:12px 0 6px">AED cash book</h2>'+aedSheet(a,dt)
    +'<h2 style="margin:12px 0 6px">INR cash book</h2>'+inrSheet(ni,dt)
@@ -1755,7 +1779,7 @@ function dayChecks(d){
   return h
 }
 function closeCard(){
-  var d=V.date,a=aedDay(d),ni=inrDay(d),deals=blocksOn(S,d).filter(function(b){return b.type==='div'||b.type==='mul'}).length,cl=S.closed&&S.closed[d];
+  var d=V.date,a=aedDay(d),ni=inrDay(d),deals=blocksOn(S,d).filter(function(b){return b.type==='div'||b.type==='mul'||b.type==='trf'}).length,cl=S.closed&&S.closed[d];
   var h='<div class="two"><div class="box"><label>Date of this sheet</label><b>'+esc(fd(d))+'</b></div><div class="box"><label>Cash in hand at close</label><b>'+money2(a.close,'AED')+'</b></div></div>';
   if(cl){
     h+='<div class="flag okf" style="margin-top:8px">Closed on '+esc(new Date(cl.at).toLocaleString('en-GB',{timeZone:'Asia/Dubai'}))+' with cash '+money2(cl.close,'AED')+'.</div><div class="mute" style="margin-top:6px">Nothing can be added or changed on a closed day. Tap View on this date below, then Reopen to edit.</div>';
@@ -1818,8 +1842,8 @@ function xRows(kind,from,to){
       if(cash){var p=postsOfGrp(S,m.grp)[0]||{};code=p.acct;narr=p.narr}else{code=findAcct(S,m.name)||m.name||'';narr=m.narr}
       rows.push([d,code,narr||'',m.dir==='out'?xn(m.qty):'',m.dir==='in'?xn(m.qty):'',cash?'cash':'deal'])})})}
   if(kind==='inr'){S.blocks.filter(function(b){return b.type==='inrcash'&&inR(b.date)}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0}).forEach(function(b){var ps=postsOfGrp(S,b.id),o=ps.filter(function(p){return p.dir==='out'})[0],i=ps.filter(function(p){return p.dir==='in'})[0];if(!o||!i)return;rows.push([b.date,o.acct,i.acct,xn(o.amt),o.narr||''])})}
-  if(kind==='deals'){S.blocks.filter(function(b){return(b.type==='div'||b.type==='mul')&&inR(b.date)}).forEach(function(b){(b.text||'').split('\n').filter(function(x){return x.trim()}).forEach(function(l){var L=parseLine(l.trim());
-      if(L.kind==='line'||L.kind==='leftover'||L.kind==='aman'||L.kind==='inr')rows.push([b.date,b.n||'',L.name||(L.kind==='inr'?'AZ':''),L.refName||'',L.vol!=null?String(L.vol):'',L.op==='div'?'÷':'x',L.rate!=null?String(L.rate):'',L.side==='B'?'V':L.side==='S'?'P':'',b.origDate||''])})})}
+  if(kind==='deals'){S.blocks.filter(function(b){return(b.type==='div'||b.type==='mul'||b.type==='trf')&&inR(b.date)}).forEach(function(b){(b.text||'').split('\n').filter(function(x){return x.trim()}).forEach(function(l){var L=parseLine(l.trim());
+      if(L.kind==='trf')rows.push([b.date,b.n||'',L.name,'',String(L.vol),'₹','comm '+L.comm,(L.letter||'').toUpperCase(),b.origDate||'']);else if(L.kind==='line'||L.kind==='leftover'||L.kind==='aman'||L.kind==='inr')rows.push([b.date,b.n||'',L.name||(L.kind==='inr'?'AZ':''),L.refName||'',L.vol!=null?String(L.vol):'',L.op==='div'?'÷':'x',L.rate!=null?String(L.rate):'',L.side==='B'?'V':L.side==='S'?'P':'',b.origDate||''])})})}
   if(kind==='post'){S.post.filter(function(p){return inR(p.date)}).sort(byDateId).forEach(function(p){var b=blockById(S,p.grp);rows.push([p.date,p.acct,p.cur,p.dir==='out'?xn(p.amt):'',p.dir==='in'?xn(p.amt):'',p.narr||'',b?({aedcash:'AED cash',inrcash:'INR cash',div:'deal',mul:'deal',monthclose:'month end'}[b.type]||b.type):''])})}
   if(kind==='chart'){var pd=new Date(from+'T00:00:00Z');pd.setUTCDate(pd.getUTCDate()-1);pd=pd.toISOString().slice(0,10);
     Object.keys(S.accounts).sort().forEach(function(k){var a=S.accounts[k],ae=a.cur.indexOf('AED')>=0?bal(S,k,'AED',pd):0,ie=a.cur.indexOf('INR')>=0?bal(S,k,'INR',pd):0;
