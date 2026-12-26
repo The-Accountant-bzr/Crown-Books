@@ -266,6 +266,7 @@ function newState(){
   S.accounts.AZ={code:'AZ',type:'partner',cur:['INR'],aliases:['AMAN INR','AZ INR'],rtl:false,open:{}};
   S.accounts.RTL={code:'RTL',type:'customer',cur:['AED','INR'],aliases:[],rtl:true,open:{}};
   S.accounts.RESERVE={code:'RESERVE',type:'partner',cur:['AED','INR'],aliases:[],rtl:false,open:{}};S.months={};
+  S.accounts.COMMISSION={code:'COMMISSION',type:'commission',cur:['AED','INR'],aliases:['COMM'],rtl:false,open:{}};
   return S
 }
 function findAcct(S,name){
@@ -279,7 +280,8 @@ function findAcct(S,name){
   }
   return null
 }
-var FIXED_CODES=['AMAN','AZ','RTL','RESERVE','CROWN'];
+var FIXED_CODES=['AMAN','AZ','RTL','RESERVE','CROWN','COMMISSION'];
+function commAcct(S){for(var k in S.accounts)if(S.accounts[k].type==='commission')return k;return null}
 function renameAcct(S,old,nw){
   var a=S.accounts[old];if(!a)return{err:'No such account'};
   nw=normCode(nw);if(!nw)return{err:'Type a code'};
@@ -302,7 +304,7 @@ function addAccount(S,o){
   if(!code)return{err:'Type a code'};
   if(findAcct(S,code))return{err:code+' already exists (or is another name of an account)'};
   var type=o.type||'customer';
-  if(type==='partner')return{err:'Partner accounts are built in'};
+  if(type==='partner'||type==='commission')return{err:'Partner and commission accounts are built in'};
   var cur=type==='expense'?[o.cur==='INR'?'INR':'AED']:(TYPE_CUR[type]||['AED','INR']).slice();
   var op={};cur.forEach(function(c){op[c]=r2((o.open&&o.open[c])||0)});
   var al=(o.aliases||[]).map(normCode).filter(Boolean);
@@ -483,11 +485,11 @@ function planBlock(S,b){
     });
     tp=r2(tp);tv=r2(tv);P.tally.push({lines:[['Received by P (owes Crown)',tp],['Given by V (Crown owes)',tv]],cur:'INR',ok:Math.abs(tp-tv)<=0.005,diff:r2(tp-tv),note:'Commission: in '+money(cp,'INR')+', out '+money(cv,'INR')+', profit '+money(r2(cp-cv),'INR')+' INR'});
     if(Math.abs(tp-tv)>0.005)err('P total '+money(tp,'INR')+' and V total '+money(tv,'INR')+' do not match. The amount given and received must be the same.');
-    var pr=r2(cp-cv);P.profitINR=pr;
+    var pr=r2(cp-cv),CA=commAcct(S);P.trfComm=pr;cp=r2(cp);cv=r2(cv);
+    if(!CA)err('No commission account. Add COMMISSION in Settings.');
+    else{if(cp)post(CA,'INR','in',cp,'Commission received on transfer',null);if(cv)post(CA,'INR','out',cv,'Commission paid on transfer',null)}
     if(pr<0)warn('Crown loses '+money(-pr,'INR')+' commission on this transfer. Check P and V: the boss may have swapped them.');
-    var rr=anyAedRate(S,date);P.profitRate=rr||null;P.profitAED=pr&&rr?r2(pr/rr):(pr?null:0);
-    if(pr&&!rr)P.info.push('Commission profit ₹'+money(pr,'INR')+' is kept in INR until an AED rate exists that day.');
-    P.info.push('INR transfer: commission profit '+money(pr,'INR')+' INR.');
+    P.info.push('INR transfer: commission profit '+money(pr,'INR')+' INR (shown on the '+(CA||'COMMISSION')+' ledger).');
     return fin()
   }
   if(b.type!=='div'&&b.type!=='mul')return fin();
@@ -658,7 +660,7 @@ function nextId(S){return S.seq++}
 function commitPlan(S,b,P,meta){
   S.rev=(S.rev||0)+1;
   var gid='g'+nextId(S);
-  P.posts.forEach(function(p){S.post.push({id:nextId(S),grp:gid,acct:p.acct,cur:p.cur,dir:p.dir,amt:p.amt,narr:p.narr,date:p.date})});
+  P.posts.forEach(function(p){S.post.push({id:nextId(S),grp:gid,acct:p.acct,cur:p.cur,dir:p.dir,amt:p.amt,narr:p.narr,date:p.date,k:p.k||undefined})});
   P.moves.forEach(function(m){S.moves.push({id:nextId(S),grp:gid,date:m.date,cur:m.cur,dir:m.dir,qty:m.qty,rate:m.rate,layer:m.layer,consume:m.consume,pos:m.pos,name:m.name,viaAed:m.viaAed||false,xr:m.xr||null,narr:m.narr})});
   P.rates.forEach(function(r){S.rates.push({date:r.date,aed:r.aed,rate:r.rate,grp:gid})});
   if(P.profitAED!=null||P.profitINR)S.profits.push({id:nextId(S),grp:gid,date:b.date,aed:P.profitAED,inr:P.profitINR!=null?P.profitINR:undefined,rate:P.profitRate||undefined});
@@ -699,10 +701,19 @@ function planInrCash(S,o){
   if(!b)P.errors.push({m:'Unknown IN account '+normCode(o.inAcct)});else if(S.accounts[b].cur.indexOf('INR')<0)P.errors.push({m:b+' has no INR'});
   if(a&&b&&a===b)P.errors.push({m:'OUT and IN must be two different accounts'});
   var amt=r2(+o.amt);if(!(amt>0))P.errors.push({m:'Type an amount'});
+  var cr=r2(+o.cr||0),ci=r2(+o.ci||0),CA=commAcct(S);
+  if(cr<0||ci<0)P.errors.push({m:'Commission cannot be below zero'});
+  if((cr||ci)&&!CA)P.errors.push({m:'No commission account. Add COMMISSION in Settings.'});
+  if((cr||ci)&&(a===CA||b===CA))P.errors.push({m:'Use the commission boxes, not the commission account as a line.'});
   if(!P.errors.length){
     var n=o.narr||'INR entry';
     P.posts.push({acct:a,cur:'INR',dir:'out',amt:amt,narr:n,date:o.date,row:0});
-    P.posts.push({acct:b,cur:'INR',dir:'in',amt:amt,narr:n,date:o.date,row:1})
+    P.posts.push({acct:b,cur:'INR',dir:'in',amt:amt,narr:n,date:o.date,row:1});
+    if(cr){P.posts.push({acct:a,cur:'INR',dir:'out',amt:cr,narr:'Commission received'+(o.narr?' · '+o.narr:''),date:o.date,row:2,k:'cr'});
+      P.posts.push({acct:CA,cur:'INR',dir:'in',amt:cr,narr:'Commission from '+a+(o.narr?' · '+o.narr:''),date:o.date,row:3,k:'crc'})}
+    if(ci){P.posts.push({acct:b,cur:'INR',dir:'in',amt:ci,narr:'Commission paid'+(o.narr?' · '+o.narr:''),date:o.date,row:4,k:'ci'});
+      P.posts.push({acct:CA,cur:'INR',dir:'out',amt:ci,narr:'Commission to '+b+(o.narr?' · '+o.narr:''),date:o.date,row:5,k:'cic'})}
+    P.commR=cr;P.commI=ci;
   }
   P.ok=!P.errors.length;return P
 }
@@ -714,6 +725,7 @@ function readback(S,P){
   order.forEach(function(k){
     var a=k.split('|'),before=bal(S,a[0],a[1]),after=r2(before+touched[k]);
     var flip=before!==0&&after!==0&&((before<0)!==(after<0));
+    if(S.accounts[a[0]]&&S.accounts[a[0]].type==='commission'){var dv=r2(touched[k]);lines.push({t:a[0]+' '+a[1]+': '+(dv>=0?'commission earned ':'commission given ')+money(Math.abs(dv),a[1])+' → ledger balance '+money(after,a[1]),warn:''});return}
     lines.push({t:a[0]+' '+a[1]+': '+words(before,a[1])+' → after this, '+words(after,a[1]),warn:flip?'The balance changes side. Check the amount.':''})
   });
   var mv={};P.moves.forEach(function(m){if(!m.pos)return;mv[m.cur]=(mv[m.cur]||0)+(m.dir==='in'?m.qty:-m.qty)});
@@ -734,7 +746,7 @@ function planMonthClose(S,m,today){
   var prevOpen=null;Object.keys(S.months||{}).length&&(function(){var ds={};S.post.forEach(function(p){if(p.date<from)ds[p.date.slice(0,7)]=1});Object.keys(ds).sort().forEach(function(k){if(!S.months[k]&&!prevOpen)prevOpen=k})})();
   if(prevOpen)P.errors.push({m:'Close '+prevOpen+' first. Months are closed in order.'});
   var ps=profitSummary(S,from,to);P.ps=ps;
-  var gross=r2(ps.deal+ps.dt+(ps.comm||0)),narr='Profit for '+fd(from).slice(3);
+  var gross=r2(ps.deal+ps.dt+(ps.commOld||0)),narr='Profit for '+fd(from).slice(3);
   function post(code,cur,dir,amt,n){if(Math.abs(amt)<0.005)return;P.posts.push({acct:code,cur:cur,dir:dir,amt:r2(Math.abs(amt)),narr:n,date:to,row:-1})}
   post('RESERVE','AED',gross>=0?'in':'out',gross,narr+' (deals '+ps.deal.toFixed(2)+', DT '+ps.dt.toFixed(2)+')');
   var expT={AED:0,INR:0};
@@ -742,7 +754,12 @@ function planMonthClose(S,m,today){
     var b=bal(S,k,cur,to);if(Math.abs(b)<0.005)return;
     post(k,cur,b<0?'in':'out',b,'Month end '+fd(from).slice(3)+': cleared to RESERVE');
     post('RESERVE',cur,b<0?'out':'in',b,'Month end '+fd(from).slice(3)+': expenses '+k);expT[cur]=r2(expT[cur]+(-b))})});
-  P.gross=gross;P.expAED=expT.AED;P.expINR=expT.INR;P.net=r2(gross-expT.AED);
+  var CA=commAcct(S),comT={AED:0,INR:0};
+  if(CA)S.accounts[CA].cur.forEach(function(cur){var b=bal(S,CA,cur,to);if(Math.abs(b)<0.005)return;
+    post(CA,cur,b<0?'in':'out',b,'Month end '+fd(from).slice(3)+': cleared to RESERVE');
+    post('RESERVE',cur,b<0?'out':'in',b,'Month end '+fd(from).slice(3)+': commission');comT[cur]=r2(b)});
+  P.commAED=comT.AED;P.commINR=comT.INR;
+  P.gross=r2(gross+comT.AED);P.expAED=expT.AED;P.expINR=expT.INR;P.net=r2(P.gross-expT.AED);
   P.reserveBefore=bal(S,'RESERVE','AED');P.reserveAfter=r2(P.reserveBefore+P.net);
   P.ok=!P.errors.length;return P
 }
@@ -832,8 +849,11 @@ function profitSummary(S,from,to){
     var v=p.dir==='out'?p.amt:-p.amt;
     if(p.cur==='AED')exp+=v;else expInr+=v
   });
-  deal=r2(deal);dt=r2(dt);exp=r2(exp);comm=r2(comm);
-  return{deal:deal,dt:dt,comm:comm,exp:exp,expInr:r2(expInr),pendInr:r2(pend),net:r2(deal+dt+comm-exp)}
+  var CA=commAcct(S),cAed=0,cInr=0,commOld=comm;
+  if(CA)S.post.forEach(function(p){if(p.acct!==CA)return;var bk=blockById(S,p.grp);if(bk&&bk.type==='monthclose')return;
+    if(from&&p.date<from)return;if(to&&p.date>to)return;var v=p.dir==='in'?p.amt:-p.amt;if(p.cur==='AED')cAed+=v;else cInr+=v});
+  deal=r2(deal);dt=r2(dt);exp=r2(exp);commOld=r2(commOld);cAed=r2(cAed);comm=r2(commOld+cAed);
+  return{deal:deal,dt:dt,comm:comm,commOld:commOld,commAed:cAed,commInr:r2(cInr),exp:exp,expInr:r2(expInr),pendInr:r2(pend),net:r2(deal+dt+comm-exp),netInr:r2(cInr-expInr)}
 }
 
 /* ---------- statements ---------- */
@@ -862,7 +882,7 @@ function importJSON(t){
   var x;try{x=JSON.parse(t)}catch(e){return{err:'This file is not a Crown backup (cannot read it).'}}
   if(!x||x.v!==1||!x.accounts||!Array.isArray(x.post)||!Array.isArray(x.moves))return{err:'This file is not a Crown backup.'}
   ['blocks','profits','rates'].forEach(function(k){if(!Array.isArray(x[k]))x[k]=[]});
-  x.dayRate=x.dayRate||{};x.open=x.open||{AED:0,DT:0};x.seq=x.seq||1;x.where=x.where||{};x.closed=x.closed||{};x.months=x.months||{};if(x.accounts&&x.accounts.EXP&&x.accounts.EXP.type==='agent'){x.accounts.EXP.type='expense';x.accounts.EXP.cur=['AED']}if(x.accounts&&!x.accounts.RESERVE)x.accounts.RESERVE={code:'RESERVE',type:'partner',cur:['AED','INR'],aliases:[],rtl:false,open:{}};if(x.accounts&&!x.accounts.RTL)x.accounts.RTL={code:'RTL',type:'customer',cur:['AED','INR'],aliases:[],rtl:true,open:{}};if(!Array.isArray(x.places)||!x.places.length)x.places=['Office','Safe','Bank'];
+  x.dayRate=x.dayRate||{};x.open=x.open||{AED:0,DT:0};x.seq=x.seq||1;x.where=x.where||{};x.closed=x.closed||{};x.months=x.months||{};if(x.accounts&&x.accounts.EXP&&x.accounts.EXP.type==='agent'){x.accounts.EXP.type='expense';x.accounts.EXP.cur=['AED']}if(x.accounts){var cm=x.accounts.COMMISSION;if(!cm&&!x.accounts.COMM)x.accounts.COMMISSION={code:'COMMISSION',type:'commission',cur:['AED','INR'],aliases:['COMM'],rtl:false,open:{}};else if(cm&&cm.type!=='commission'){cm.type='commission';cm.cur=['AED','INR'];cm.open=cm.open||{};if(cm.open.INR==null)cm.open.INR=0}}if(x.accounts&&!x.accounts.RESERVE)x.accounts.RESERVE={code:'RESERVE',type:'partner',cur:['AED','INR'],aliases:[],rtl:false,open:{}};if(x.accounts&&!x.accounts.RTL)x.accounts.RTL={code:'RTL',type:'customer',cur:['AED','INR'],aliases:[],rtl:true,open:{}};if(!Array.isArray(x.places)||!x.places.length)x.places=['Office','Safe','Bank'];
   return{ok:x}
 }
 
@@ -870,7 +890,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-26.7';
+var APP_VERSION='2026-12-26.8';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1136,18 +1156,21 @@ function renderInr(){
    +'<label class="l">Line 2: account, IN</label>'+acctField('inrIn','INR',d.inn,'')+'<div id="inrInBal" class="mute"></div>'
    +'<label class="l">Narration</label>'+narrChips(['Received via Aman','Paid via Aman','Part payment','Full settlement'],'inrNarr')+'<input type="text" id="inrNarr" value="'+esc(d.narr||'')+'" placeholder="Optional">'
    +'<label class="l">Amount (INR), same on both lines</label><input type="number" inputmode="decimal" id="inrAmt" value="'+esc(d.amt||'')+'">'
+   +'<div class="two"><div><label class="l">Comm received ₹<br><span class="mute">from line 1 (OUT)</span></label><input type="number" inputmode="decimal" id="inrCr" value="'+esc(d.cr||'')+'" placeholder="0"></div><div><label class="l">Comm paid ₹<br><span class="mute">to line 2 (IN)</span></label><input type="number" inputmode="decimal" id="inrCi" value="'+esc(d.ci||'')+'" placeholder="0"></div></div>'
+   +'<div class="mute">Leave the commission boxes empty if there is none. Commission goes to the '+esc(commAcct(S)||'COMMISSION')+' ledger and the profit.</div>'
    +'<div style="height:10px"></div><button class="btn" data-act="inrsave">Add entry</button>';
   return card('inrNew','New INR entry',form,true)+card('inrSheet',sheetTitle(),inrSheet(day),true)
 }
 function inrSave(){
   if(closedStop(V.date))return;
-  var o={date:V.date,outAcct:$('inrOut').value,inAcct:$('inrIn').value,amt:$('inrAmt').value,narr:$('inrNarr').value.trim()};
-  V.inr={out:o.outAcct,inn:o.inAcct,amt:o.amt,narr:o.narr};
+  var o={date:V.date,outAcct:$('inrOut').value,inAcct:$('inrIn').value,amt:$('inrAmt').value,narr:$('inrNarr').value.trim(),cr:$('inrCr').value,ci:$('inrCi').value};
+  V.inr={out:o.outAcct,inn:o.inAcct,amt:o.amt,narr:o.narr,cr:o.cr,ci:o.ci};
   var P=planInrCash(S,o);
   if(!P.ok){modal('<h3>Cannot save</h3>'+P.errors.map(function(e){return'<div class="flag bad">'+esc(e.m)+'</div>'}).join(''),null,null,'Close');return}
   var a=P.posts[0].acct,b=P.posts[1].acct,m=money(P.posts[0].amt,'INR');
-  confirmPost('Check before saving: INR '+m+' from '+a+' to '+b+' on '+fd(o.date),P,function(){
-    commitPlan(S,{lines:[],date:o.date},P,{type:'inrcash',sum:'INR '+m+': '+a+' OUT, '+b+' IN'+(o.narr?' · '+o.narr:'')});
+  var cm=(P.commR?' · comm received '+money(P.commR,'INR')+' from '+a:'')+(P.commI?' · comm paid '+money(P.commI,'INR')+' to '+b:'');
+  confirmPost('Check before saving: INR '+m+' from '+a+' to '+b+cm+' on '+fd(o.date),P,function(){
+    commitPlan(S,{lines:[],date:o.date},P,{type:'inrcash',sum:'INR '+m+': '+a+' OUT, '+b+' IN'+cm+(o.narr?' · '+o.narr:'')});
     save();V.inr={};toast('Saved');render(true)
   })
 }
@@ -1204,12 +1227,14 @@ function edAedPanel(gid){
    +edMsgHtml()+edBtns()+'</div></td></tr>'
 }
 function edInrPanel(gid){
-  var ps=postsOfGrp(S,gid).slice(),o=ps.filter(function(p){return p.dir==='out'})[0],i=ps.filter(function(p){return p.dir==='in'})[0];if(!o||!i)return'';
+  var ps=postsOfGrp(S,gid).slice(),main=ps.filter(function(p){return !p.k}),o=main.filter(function(p){return p.dir==='out'})[0],i=main.filter(function(p){return p.dir==='in'})[0];if(!o||!i)return'';
+  var cr=ps.filter(function(p){return p.k==='cr'})[0],ci=ps.filter(function(p){return p.k==='ci'})[0];
   return'<tr><td colspan="5"><div class="rv" style="margin:4px 0"><div class="mute">Correct this entry</div>'
    +'<label class="l">Line 1: account, OUT</label><input id="edC" type="text" autocapitalize="characters" autocomplete="off" value="'+esc(o.acct)+'">'
    +'<label class="l">Line 2: account, IN</label><input id="edC2" type="text" autocapitalize="characters" autocomplete="off" value="'+esc(i.acct)+'">'
    +'<label class="l">Narration</label><input id="edN" type="text" autocomplete="off" value="'+esc(o.narr||'')+'">'
    +'<label class="l">Amount (INR)</label><input id="edA" type="number" inputmode="decimal" value="'+o.amt+'">'
+   +'<div class="two"><div><label class="l">Comm received ₹</label><input id="edCr" type="number" inputmode="decimal" value="'+(cr?cr.amt:'')+'" placeholder="0"></div><div><label class="l">Comm paid ₹</label><input id="edCi" type="number" inputmode="decimal" value="'+(ci?ci.amt:'')+'" placeholder="0"></div></div>'
    +edMsgHtml()+edBtns()+'</div></td></tr>'
 }
 function edInrChips(b,i){
@@ -1253,8 +1278,13 @@ function edSave(){
       if(!(a>0))return edFail('Enter an amount, or delete the entry.');
       if(S.accounts[code].cur.indexOf('INR')<0)return edFail(code+' has no INR ledger.');
       if(S.accounts[code2].cur.indexOf('INR')<0)return edFail(code2+' has no INR ledger.');
+      var P2=planInrCash(S,{date:b.date,outAcct:code,inAcct:code2,amt:a,narr:n,cr:$('edCr')?$('edCr').value:0,ci:$('edCi')?$('edCi').value:0});
+      if(!P2.ok)return edFail(P2.errors[0].m);
       edSnap();
-      ps.forEach(function(p){p.amt=a;p.narr=n;if(p.dir==='out')p.acct=code;else p.acct=code2});
+      S.post=S.post.filter(function(p){return p.grp!==E.gid});
+      P2.posts.forEach(function(p){S.post.push({id:nextId(S),grp:E.gid,acct:p.acct,cur:p.cur,dir:p.dir,amt:p.amt,narr:p.narr,date:p.date,k:p.k||undefined})});
+      var cmx=(P2.commR?' · comm received '+money(P2.commR,'INR')+' from '+code:'')+(P2.commI?' · comm paid '+money(P2.commI,'INR')+' to '+code2:'');
+      b.sum='INR '+money(a,'INR')+': '+code+' OUT, '+code2+' IN'+cmx+(n?' · '+n:'');
     }
     b.sum=(b.sum||'');S.chg=Date.now();edClose('Corrected');return
   }
@@ -1504,7 +1534,7 @@ function narrHtml(narr,ref,posted){
 /* Crown's own AED = office cash minus everyone else's money (agents, customers, Aman, RTL ...). Expense accounts, CROWN and RESERVE are Crown's own, so they are not taken off. */
 function crownOwn(d){
   var cash=d?aedDay(d).close:stockPos(S,'AED'),others=0,list=[];
-  Object.keys(S.accounts).forEach(function(k){var a=S.accounts[k];if(a.cur.indexOf('AED')<0||k==='CROWN'||k==='RESERVE'||a.type==='expense')return;
+  Object.keys(S.accounts).forEach(function(k){var a=S.accounts[k];if(a.cur.indexOf('AED')<0||k==='CROWN'||k==='RESERVE'||a.type==='expense'||a.type==='commission')return;
     var v=d?bal(S,k,'AED',d):bal(S,k,'AED');if(Math.abs(v)<0.005)return;others+=v;list.push([k,v])});
   return{cash:r2(cash),others:r2(others),own:r2(cash-others),list:list}
 }
@@ -1512,7 +1542,7 @@ function firstEntryDate(){var d='';S.post.forEach(function(p){if(!d||p.date<d)d=
 function openAsOf(){return S.openDate?'as of '+fd(S.openDate):(firstEntryDate()?'date not set · first entry '+fd(firstEntryDate()):'date not set')}
 /* Crown's own AED ledger: every group (cash entry or deal) that changes Crown's own money, one row each */
 function crownOwnLedger(){
-  var ex=function(k){var a=S.accounts[k];return !a||k==='CROWN'||k==='RESERVE'||a.type==='expense'||a.cur.indexOf('AED')<0};
+  var ex=function(k){var a=S.accounts[k];return !a||k==='CROWN'||k==='RESERVE'||a.type==='expense'||a.type==='commission'||a.cur.indexOf('AED')<0};
   var open=S.open.AED||0;Object.keys(S.accounts).forEach(function(k){if(ex(k))return;var a=S.accounts[k];open-=((a.open&&a.open.AED)||0)});
   var g={};function G(id){return g[id]||(g[id]={d:0,parts:{}})}
   S.moves.forEach(function(m){if(m.cur!=='AED'||!m.pos)return;G(m.grp).d+=m.dir==='in'?m.qty:-m.qty});
@@ -1856,8 +1886,9 @@ function monthCard(){
   }
   var P=planMonthClose(S,m,today);
   function row(l,v,cls){return'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+l+'</td><td class="n">'+v+'</td></tr>'}
-  h+='<table class="sheet" style="margin-top:8px">'+row('Deals profit',signed(P.ps.deal,'AED'))+row('DT profit',signed(P.ps.dt,'AED'))+row('Less expenses (AED)',P.expAED?'−'+money2(P.expAED,'AED'):'0.00')
+  h+='<table class="sheet" style="margin-top:8px">'+row('Deals profit',signed(P.ps.deal,'AED'))+row('DT profit',signed(P.ps.dt,'AED'))+(P.commAED?row('Commission (AED)',signed(P.commAED,'AED')):'')+row('Less expenses (AED)',P.expAED?'−'+money2(P.expAED,'AED'):'0.00')
    +row('Net profit to RESERVE','<b>'+signed(P.net,'AED')+'</b>','tot')+row('RESERVE now',signed(P.reserveBefore,'AED'))+row('RESERVE after',signed(P.reserveAfter,'AED'))+'</table>';
+  if(P.commINR)h+='<div class="mute">INR commission '+signed(P.commINR,'INR')+' moves to RESERVE INR.</div>';
   if(P.expINR)h+='<div class="mute">INR expenses '+money2(P.expINR,'INR')+' also move to RESERVE INR.</div>';
   if(P.ps.pendInr)h+='<div class="flag warn">INR '+money2(P.ps.pendInr,'INR')+' of profit has no AED rate yet and is not included.</div>';
   h+='<div class="mute" style="margin-top:6px">Posts on '+esc(fd(P.to))+': the profit goes to RESERVE (IN), each expense account is cleared to zero against RESERVE. Nothing else changes.</div>';
@@ -1904,11 +1935,12 @@ function renderDay(){
   function prow(l,x,y,cls){return'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+l+'</td><td class="n">'+x+'</td><td class="n">'+y+'</td></tr>'}
   function sg(v){return v?signed(v,'AED'):'0.00'}
   var ph='<table class="sheet"><tr><th></th><th class="n">'+esc(fd(d).slice(0,6))+'</th><th class="n">'+esc(fd(ym+'-01').slice(3))+'</th></tr>'
-   +prow('Deals profit',sg(sd.deal),sg(sm.deal))+prow('DT profit',sg(sd.dt),sg(sm.dt))+prow('Commission','<span class="mute">none</span>','<span class="mute">none</span>')
+   +prow('Deals profit',sg(sd.deal),sg(sm.deal))+prow('DT profit',sg(sd.dt),sg(sm.dt))+prow('Commission (AED)',sg(sd.comm),sg(sm.comm))
    +prow('Less expenses',sd.exp?'−'+money2(sd.exp,'AED'):'0.00',sm.exp?'−'+money2(sm.exp,'AED'):'0.00')
    +prow('Net profit (AED)','<span class="'+(sd.net<0?'oo':'ii')+'">'+sg(sd.net)+'</span>','<span class="'+(sm.net<0?'oo':'ii')+'">'+sg(sm.net)+'</span>','tot')+'</table>'
    +'<div class="mute" style="margin-top:6px">All in AED. Deals profit = division groups and AED sold to Aman. DT profit = USDT deals at the day\'s AED rate. Profit goes to the reserve account at month end.</div>';
   if(sm.pendInr)ph+='<div class="flag warn">INR '+money2(sm.pendInr,'INR')+' of profit is waiting for an AED rate (see below).</div>';
+  if(sd.commInr||sm.commInr)ph+='<table class="sheet" style="margin-top:6px"><tr><td>Commission in INR</td><td class="n">'+(sd.commInr?signed(sd.commInr,'INR'):'0.00')+'</td><td class="n">'+(sm.commInr?signed(sm.commInr,'INR'):'0.00')+'</td></tr></table><div class="mute">INR commission stays in INR (not converted). It moves to RESERVE INR at month end. Tap the '+esc(commAcct(S)||'COMMISSION')+' ledger for each line.</div>';
   if(sm.expInr)ph+='<div class="mute">Expenses in INR this month: '+money2(sm.expInr,'INR')+' (not converted).</div>';
   var pl=profitLines(S).lines.filter(function(x){return x.date.slice(0,7)===ym});
   var need={};pl.forEach(function(x){if(x.aed==null&&x.cur==='DT')need[x.date]=1});
@@ -2009,8 +2041,8 @@ function editAcct(code){
   var fixed=FIXED_CODES.indexOf(code)>=0||a.type==='partner';
   var h='<h3>'+esc(code)+'</h3>'+(fixed?'':'<label class="l">Account code</label><input type="text" id="eaCode" value="'+esc(code)+'" autocapitalize="characters"><div class="mute">Changing it moves every entry to the new code. The old code is kept as another name, so old messages still match.</div>')+'<label class="l">Other names (comma separated)</label><input type="text" id="eaAl" value="'+esc((a.aliases||[]).join(', '))+'">';
   a.cur.forEach(function(c){h+=V.unlock?'<label class="l">Opening '+c+' (+ we owe them, − they owe us)</label><input type="number" inputmode="decimal" step="any" id="eaO'+c+'" value="'+((a.open&&a.open[c])||0)+'">':'<div class="lockrow"><span>Opening '+c+' (locked)</span><b>'+money2((a.open&&a.open[c])||0,c)+'</b></div>'});
-  if(a.type!=='partner')h+='<label class="l">Type</label><select id="eaType">'+[['customer','Customer (AED and INR)'],['agent','Agent (AED only)'],['expense','Expense (counts against profit)']].map(function(o){return'<option value="'+o[0]+'"'+(a.type===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>';
-  if(a.type!=='partner')h+='<div style="height:12px"></div><button class="btn sec" style="color:var(--bad)" data-act="delacct" data-v="'+esc(code)+'">Delete this account</button>';
+  if(!fixed&&a.type!=='commission')h+='<label class="l">Type</label><select id="eaType">'+[['customer','Customer (AED and INR)'],['agent','Agent (AED only)'],['expense','Expense (counts against profit)']].map(function(o){return'<option value="'+o[0]+'"'+(a.type===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>';
+  if(!fixed)h+='<div style="height:12px"></div><button class="btn sec" style="color:var(--bad)" data-act="delacct" data-v="'+esc(code)+'">Delete this account</button>';
   modal(h,'Save',function(){
     var al=$('eaAl').value.split(',').map(normCode).filter(Boolean),bad='';
     al.forEach(function(x){var f=findAcct(S,x);if(f&&f!==code)bad=x});
