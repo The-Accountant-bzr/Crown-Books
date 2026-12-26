@@ -325,6 +325,7 @@ function stockPos(S,cur){
 function byDateId(a,b){return a.date<b.date?-1:a.date>b.date?1:a.id-b.id}
 
 /* ---------- reading the boss's message ---------- */
+var RO=10;
 var HDR=/^\s*[*_~]*\s*(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{2,4})\s*[*_~]*\s*(?:\(\s*(\d+)\s*\))?\s*(?:[-–]?\s*(?:transfer|trf|trz)\s*)?$/i;
 var OPRE='([*×✖➗÷@]|(?<=[\\d\\s])[xX](?=\\s*[\\d.]))';
 var GEN=new RegExp('^(.*?)\\s*[-–:]?\\s*(?:([\\d][\\d,]*(?:\\.\\d+)?)\\s*)?'+OPRE+'\\s*([\\d][\\d,./]*)?\\s*(.*)$','i');
@@ -560,16 +561,19 @@ function planBlock(S,b){
         post('AZ','INR',L.side==='S'?'out':'in',amt,'INR for AED '+money(L.vol,'AED')+' @ '+L.rate,L);
         var il=infoLine[0];
         if(il&&Math.abs(il.vol-amt)>1&&Math.abs(il.vol*10-amt)<=1){P.info.push('The AZ line says '+money(il.vol,'INR')+'. A zero is missing: read as '+money(amt,'INR')+' ('+money(L.vol,'AED')+' × '+L.rate+').');il.vol=r2(il.vol*10)}
-        if(il&&Math.abs(il.vol-amt)>1)err('The AZ line says '+money(il.vol,'INR')+' but '+money(L.vol,'AED')+' × '+L.rate+' = '+money(amt,'INR')+'.',il);
+        if(il&&Math.abs(il.vol-amt)>RO)err('The AZ line says '+money(il.vol,'INR')+' but '+money(L.vol,'AED')+' × '+L.rate+' = '+money(amt,'INR')+'.',il);
+        else if(il&&Math.abs(il.vol-amt)>0.005)warn('The boss rounded the INR: he wrote '+money(il.vol,'INR')+'. AZ is posted at the exact '+money(amt,'INR')+' ('+money(L.vol,'AED')+' × '+L.rate+').',il);
         if(!il)warn('No "inr rcvd" line. AZ is posted at '+money(amt,'INR')+'.',L);
       } else if(rr){
         var il2=infoLine[0];
-        if(Math.abs(il2.vol-amt)>1)err('The AZ line says '+money(il2.vol,'INR')+' but '+money(L.vol,'AED')+' × '+L.rate+' = '+money(amt,'INR')+'.',il2);
+        if(Math.abs(il2.vol-amt)>RO)err('The AZ line says '+money(il2.vol,'INR')+' but '+money(L.vol,'AED')+' × '+L.rate+' = '+money(amt,'INR')+'.',il2);
+        else if(Math.abs(il2.vol-amt)>0.005)warn('The boss rounded the INR: he wrote '+money(il2.vol,'INR')+'. AZ is posted at the exact '+money(amt,'INR')+' ('+money(L.vol,'AED')+' × '+L.rate+').',il2);
+        var bossInr=il2.vol;il2.vol=r2(amt);
         var sold=L.side!=='B';
         post(L.name,'AED',sold?'in':'out',L.vol,'AED '+money(L.vol,'AED')+' × '+L.rate+', INR '+money(il2.vol,'INR')+' via AZ',L);
         post('AZ','INR',sold?'out':'in',il2.vol,'INR rcvd '+money(il2.vol,'INR')+' ('+L.name+') for AED '+money(L.vol,'AED')+' @ '+L.rate,il2);
         P.moves.push({date:date,cur:'AED',dir:sold?'out':'in',qty:L.vol,rate:L.rate,layer:!sold,consume:sold,pos:false,name:L.name,narr:(sold?'Sold ':'Bought ')+narr+' (cash is in the cash book)'});
-        P.tally.push({cur:'INR',lines:[['Line (volume × rate)',amt],['AZ line',r2(il2.vol)]],diff:r2(amt-il2.vol),ok:Math.abs(amt-il2.vol)<=1,note:'Rounding up to ₹1 is accepted'});
+        P.tally.push({cur:'INR',lines:[['Line (volume × rate)',amt],['Boss wrote',r2(bossInr)]],diff:r2(amt-bossInr),ok:true,note:'Round-offs up to ₹'+RO+' are posted at the exact amount'});
         P.info.push('Crown '+(sold?'sold':'bought')+' AED. '+L.name+' AED ledger '+(sold?'IN':'OUT')+' '+money(L.vol,'AED')+' (clears the cash book entry). AZ INR '+(sold?'OUT':'IN')+' '+money(il2.vol,'INR')+'. The cash book moves the AED cash, so the stock is not moved again.')
       } else if(L.settle==='AED'&&L.cur==='DT'){
         if(L.sideFromLeftover)P.info.push('Row '+(L.row+1)+' has no P or V. The '+L.cur+' line below is '+String(left[0]&&left[0].letter||'').toUpperCase()+' (kept in the wallet), so this line is read as a '+(L.side==='S'?'sale (P)':'purchase (V)')+'.');
@@ -846,7 +850,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-26.1';
+var APP_VERSION='2026-12-26.2';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
