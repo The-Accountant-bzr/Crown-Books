@@ -279,6 +279,23 @@ function findAcct(S,name){
   }
   return null
 }
+var FIXED_CODES=['AMAN','AZ','RTL','RESERVE','CROWN'];
+function renameAcct(S,old,nw){
+  var a=S.accounts[old];if(!a)return{err:'No such account'};
+  nw=normCode(nw);if(!nw)return{err:'Type a code'};
+  if(nw===old)return{ok:old,same:true};
+  if(FIXED_CODES.indexOf(old)>=0||a.type==='partner')return{err:old+' is built in. Its code cannot change.'};
+  var f=findAcct(S,nw);if(f&&f!==old)return{err:nw+' is already used by '+f};
+  var n=0;
+  a.aliases=(a.aliases||[]).filter(function(x){return normKey(x)!==normKey(nw)});
+  if(a.aliases.indexOf(old)<0)a.aliases.unshift(old);
+  a.code=nw;delete S.accounts[old];S.accounts[nw]=a;
+  S.post.forEach(function(p){if(p.acct===old){p.acct=nw;n++}});
+  S.moves.forEach(function(m){if(m.name===old)m.name=nw});
+  S.blocks.forEach(function(b){(b.opts||[]).forEach(function(o){if(o&&o.other===old)o.other=nw})});
+  S.chg=(S.chg||0)+1;S.rev=(S.rev||0)+1;
+  return{ok:nw,moved:n}
+}
 var TYPE_CUR={customer:['AED','INR'],agent:['AED']};
 function addAccount(S,o){
   var code=normCode(o.code);
@@ -852,7 +869,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-26.5';
+var APP_VERSION='2026-12-26.6';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1988,19 +2005,28 @@ function addAcct(){
 }
 function editAcct(code){
   var a=S.accounts[code];if(!a)return;
-  var h='<h3>'+esc(code)+'</h3><label class="l">Other names (comma separated)</label><input type="text" id="eaAl" value="'+esc((a.aliases||[]).join(', '))+'">';
+  var fixed=FIXED_CODES.indexOf(code)>=0||a.type==='partner';
+  var h='<h3>'+esc(code)+'</h3>'+(fixed?'':'<label class="l">Account code</label><input type="text" id="eaCode" value="'+esc(code)+'" autocapitalize="characters"><div class="mute">Changing it moves every entry to the new code. The old code is kept as another name, so old messages still match.</div>')+'<label class="l">Other names (comma separated)</label><input type="text" id="eaAl" value="'+esc((a.aliases||[]).join(', '))+'">';
   a.cur.forEach(function(c){h+=V.unlock?'<label class="l">Opening '+c+' (+ we owe them, − they owe us)</label><input type="number" inputmode="decimal" step="any" id="eaO'+c+'" value="'+((a.open&&a.open[c])||0)+'">':'<div class="lockrow"><span>Opening '+c+' (locked)</span><b>'+money2((a.open&&a.open[c])||0,c)+'</b></div>'});
   if(a.type!=='partner')h+='<label class="l">Type</label><select id="eaType">'+[['customer','Customer (AED and INR)'],['agent','Agent (AED only)'],['expense','Expense (counts against profit)']].map(function(o){return'<option value="'+o[0]+'"'+(a.type===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>';
   if(a.type!=='partner')h+='<label class="mute"><input type="checkbox" id="eaRtl"'+(a.rtl?' checked':'')+'> Retail (RTL)</label><div style="height:12px"></div><button class="btn sec" style="color:var(--bad)" data-act="delacct" data-v="'+esc(code)+'">Delete this account</button>';
   modal(h,'Save',function(){
     var al=$('eaAl').value.split(',').map(normCode).filter(Boolean),bad='';
     al.forEach(function(x){var f=findAcct(S,x);if(f&&f!==code)bad=x});
+    var rr0=0,nc=$('eaCode')?normCode($('eaCode').value):code;
+    if(!nc){toast('Type a code');return false}
+    al=al.filter(function(x){return normKey(x)!==normKey(nc)});bad='';al.forEach(function(x){var f=findAcct(S,x);if(f&&f!==code)bad=x});
     if(bad){toast(bad+' is already used');return false}
+    if(nc!==code){var fx=findAcct(S,nc);if(fx&&fx!==code){toast(nc+' is already used by '+fx);return false}
+      edSnap();var rr=renameAcct(S,code,nc);rr0=1;if(rr.err){toast(rr.err);return false}
+      if(V.stmt&&V.stmt.acct===code)V.stmt.acct=nc;
+      if(al.indexOf(code)<0)al.unshift(code);
+      toast(code+' is now '+nc+' ('+rr.moved+' entries moved)');code=nc;a=S.accounts[nc]}
     var nt=$('eaType')?$('eaType').value:a.type;
     if(nt!==a.type){var ncur=nt==='customer'?['AED','INR']:['AED'];if(ncur.indexOf('INR')<0&&a.cur.indexOf('INR')>=0&&Math.abs(bal(S,code,'INR'))>=0.005){toast(code+' has an INR balance. Clear it before making it '+nt);return false}a.type=nt;a.cur=ncur;a.open=a.open||{};ncur.forEach(function(c){if(a.open[c]==null)a.open[c]=0});S.rev=(S.rev||0)+1}
     a.aliases=al;if(V.unlock)a.cur.forEach(function(c){a.open[c]=r2(+$('eaO'+c).value||0)});
     if($('eaRtl'))a.rtl=$('eaRtl').checked;
-    save();toast('Saved');render(true)
+    save();if(!rr0)toast('Saved');render(true)
   })
 }
 /* ----- locked (encrypted) backup: AES-256-GCM, key from a password (PBKDF2) ----- */
