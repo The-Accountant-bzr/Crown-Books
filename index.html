@@ -340,7 +340,7 @@ function parseLine(raw){
   m=s.match(/^az\s*[-–:.]\s*([\d,]+(?:\.\d+)?)\s*(?:inr)?\s*[-–.]\s*([pv])\s*$/i);
   if(m){L.kind='inr';L.vol=numTok(m[1]).v;L.dirw=m[2].toLowerCase()==='v'?'paid':'rcvd';L.azPlain=true;return L}
   m=s.match(/^(.+?)\s+(?:crown\s+aed|crown|aed)\s+(sale|sell|sold|purchase|buy|bought)\s+([\d,]+(?:\.\d+)?)\s*([a-z]*)\s*@\s*([\d][\d,./]*)/i);
-  if(m&&!/^(aman|babu)\b/i.test(m[1].trim())&&!/k$/i.test(m[4]||'')){var R=parseLine(m[1].trim()+' - '+m[3]+' aed '+m[2]+' @ '+m[5]);if(R.kind==='line'){R.raw=L.raw;return R}}
+  if(m&&!/^(aman|babu)\b/i.test(m[1].trim())&&!/k$/i.test(m[4]||'')){var R=parseLine(m[1].trim()+' - '+m[3]+' aed '+m[2]+' @ '+m[5]);if(R.kind==='line'){R.raw=L.raw;R.wordSide=true;return R}}
   if(m){
     L.kind='aman';L.name=normCode(m[1]);L.op='mul';L.cur='AED';
     L.vol=numTok(m[3]).v;var rt=numTok(m[5]);L.rate=rt.v;if(rt.flag)L.flags.push('slash');
@@ -852,7 +852,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-26.3';
+var APP_VERSION='2026-12-26.4';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1307,10 +1307,11 @@ function rowHtml(bi,b,P,L){
   else if(k==='azblank'){h+='<div class="dgrid g2">'+fieldIn(bi,L,'name','Code',L.name)+sideSel+'</div><div class="mute" style="margin-top:6px">AZ line with no volume: the app fills it with the total of the sale lines.</div>'}
   else{
     var mulLine=b.type==='mul'&&k==='line';
-    h+=(L.refName?'<div class="mute" style="margin-bottom:4px">'+(L.via==='AZ'&&L.inr==='pending'?'Not paid yet: the INR goes on <b>'+esc(L.refName.toUpperCase().replace(/\./g,'-'))+'</b>\'s own INR ledger and shows under AZ pendings.':'Posts to <b>'+esc(L.name)+'</b>. The name <b>'+esc(L.refName)+'</b> is shown in the narration.')+'</div>':'')+'<div class="dgrid '+(k==='aman'?'g3':mulLine?'g5':'g4')+'">'+fieldIn(bi,L,'name','Code',L.name)+fieldIn(bi,L,'vol',b.type==='div'?'Vol (INR)':'Volume',L.vol,'number')+fieldIn(bi,L,'rate','Rate',L.rate,'number')+(k==='aman'?'':sideSel);
+    h+=(L.refName?'<div class="mute" style="margin-bottom:4px">'+(L.via==='AZ'&&L.inr==='pending'?'Not paid yet: the INR goes on <b>'+esc(L.refName.toUpperCase().replace(/\./g,'-'))+'</b>\'s own INR ledger and shows under AZ pendings.':'Posts to <b>'+esc(L.name)+'</b>. The name <b>'+esc(L.refName)+'</b> is shown in the narration.')+'</div>':'')+'<div class="dgrid '+(k==='aman'?'g3':mulLine?(L.wordSide?'g4':'g5'):'g4')+'">'+fieldIn(bi,L,'name','Code',L.name)+fieldIn(bi,L,'vol',b.type==='div'?'Vol (INR)':'Volume',L.vol,'number')+fieldIn(bi,L,'rate','Rate',L.rate,'number')+(k==='aman'||L.wordSide?'':sideSel);
     if(mulLine)h+=selIn(bi,L,'cur','Cur',L.cur||'',[['','?'],['AED','AED'],['DT','DT']]);
     h+='</div>';
     if(k==='aman')h+='<div class="mute" style="margin-top:4px">Read from the words: AED <b>'+(L.side==='B'?'purchase':'sale')+'</b> with Aman.</div>';
+    if(L.wordSide)h+='<div class="mute" style="margin-top:4px">Read from the words: AED <b>'+(L.side==='B'?'purchase':'sale')+'</b>. No P/V needed.</div>';
   }
   if(b.type==='mul'&&k==='line'&&L.cur==='DT'&&!isAmanLine){if(L.rate>0&&(L.rate<10||L.rate>=50))h+='<div class="mute" style="margin-top:4px">Settled in <b>'+(L.rate<10?'AED':'INR')+'</b> (read from the rate)</div>';else h+='<div class="dgrid g2" style="margin-top:6px">'+selIn(bi,L,'settle','Settled in',L.settle,[['INR','INR'],['AED','AED']])+'<div></div></div>'}
   if(L.flags.indexOf('slash')>=0)h+='<label class="mute"><input type="checkbox" data-b="'+bi+'" data-r="'+L.row+'" data-f="okRate"'+(L.okRate?' checked':'')+'> The rate is right</label>';
