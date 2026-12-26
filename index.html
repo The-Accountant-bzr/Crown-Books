@@ -325,17 +325,21 @@ function stockPos(S,cur){
 function byDateId(a,b){return a.date<b.date?-1:a.date>b.date?1:a.id-b.id}
 
 /* ---------- reading the boss's message ---------- */
-var HDR=/^\s*[*_~]*\s*(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{2,4})\s*[*_~]*\s*(?:\(\s*(\d+)\s*\))?\s*$/;
+var HDR=/^\s*[*_~]*\s*(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{2,4})\s*[*_~]*\s*(?:\(\s*(\d+)\s*\))?\s*(?:[-–]?\s*(?:transfer|trf|trz)\s*)?$/i;
 var OPRE='([*×✖➗÷@]|(?<=[\\d\\s])[xX](?=\\s*[\\d.]))';
 var GEN=new RegExp('^(.*?)\\s*[-–:]?\\s*(?:([\\d][\\d,]*(?:\\.\\d+)?)\\s*)?'+OPRE+'\\s*([\\d][\\d,./]*)?\\s*(.*)$','i');
 function parseLine(raw){
   var s=raw.replace(/ /g,' ').replace(/️/g,'').trim();
   var L={raw:raw.trim(),kind:'bad',name:'',via:null,rtl:false,vol:null,rate:null,op:null,letter:null,flags:[],side:null,cur:null,settle:'INR',inr:null,other:'',seg:0,row:0};
+  var ft=s.match(/^(from|to)\s+(.+)$/i);if(ft){var F=parseLine(ft[2]);if(F.kind==='trf'||/^[^\d]+[-–]\s*[\d,.]+\s*$/.test(ft[2])){if(F.kind!=='trf'){F=parseLine(ft[2]+' py')}F.raw=L.raw;F.letter=/^from$/i.test(ft[1])?'v':'p';F.side=F.letter==='p'?'S':'B';F.fromTo=true;return F}}
   var tf=s.match(/^(.+?)\s*[-–]\s*([\d,]+(?:\.\d+)?)\s*(py|pay|paid)?\s*(?:\(\s*comm?\.?\s*:?\s*([\d,]+(?:\.\d+)?)\s*\))?\s*(?:[-–.]\s*)?([pv])?\s*$/i);
   if(tf&&(tf[3]||tf[4]!=null)&&!/[÷➗x×✖*@]/i.test(tf[1].replace(/[a-z]/gi,''))){L.kind='trf';L.name=normCode(tf[1]);L.vol=numTok(tf[2]).v;L.comm=tf[4]!=null?numTok(tf[4]).v:0;L.letter=tf[5]?tf[5].toLowerCase():null;L.side=L.letter==='p'?'S':L.letter==='v'?'B':null;L.cur='INR';return L}
   var m=s.match(/^az\s*[-–:.]?\s*([\d,]+(?:\.\d+)?)\s*inr\s*(rcvd|received|rec|paid)\b/i);
   if(m){L.kind='inr';L.vol=numTok(m[1]).v;L.dirw=/paid/i.test(m[2])?'paid':'rcvd';return L}
+  m=s.match(/^az\s*[-–:.]\s*([\d,]+(?:\.\d+)?)\s*(?:inr)?\s*[-–.]\s*([pv])\s*$/i);
+  if(m){L.kind='inr';L.vol=numTok(m[1]).v;L.dirw=m[2].toLowerCase()==='v'?'paid':'rcvd';L.azPlain=true;return L}
   m=s.match(/^(.+?)\s+(?:crown\s+aed|crown|aed)\s+(sale|sell|sold|purchase|buy|bought)\s+([\d,]+(?:\.\d+)?)\s*([a-z]*)\s*@\s*([\d][\d,./]*)/i);
+  if(m&&!/^(aman|babu)\b/i.test(m[1].trim())&&!/k$/i.test(m[4]||'')){var R=parseLine(m[1].trim()+' - '+m[3]+' aed '+m[2]+' @ '+m[5]);if(R.kind==='line'){R.raw=L.raw;return R}}
   if(m){
     L.kind='aman';L.name=normCode(m[1]);L.op='mul';L.cur='AED';
     L.vol=numTok(m[3]).v;var rt=numTok(m[5]);L.rate=rt.v;if(rt.flag)L.flags.push('slash');
@@ -842,7 +846,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-25.4';
+var APP_VERSION='2026-12-26.1';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
