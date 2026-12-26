@@ -897,7 +897,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-26.9';
+var APP_VERSION='2026-12-26.10';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1181,6 +1181,7 @@ function renderInr(){
    +'<div class="mute" style="margin-top:6px">Commission goes to the '+esc(commAcct(S)||'COMMISSION')+' ledger and the profit. Received = the account pays Crown. Issued = Crown pays the account.</div>'
    +'<div style="height:10px"></div><button class="btn" data-act="inrsave">Add entry</button>';
   return card('inrNew','New INR entry',form,true)+card('inrSheet',sheetTitle(),inrSheet(day),true)
+   +card('inrPic','Send INR cash book picture','<button class="btn sec" data-act="inrimg">Share picture of this day</button>',false)
 }
 function inrForm(){var d=V.inr||(V.inr={});d.out=$('inrOut').value;d.inn=$('inrIn').value;d.amt=$('inrAmt').value;d.narr=$('inrNarr').value.trim();d.c1=$('inrC1').value;d.c2=$('inrC2').value;return d}
 function commTxt(P,a,b){var t='';[[P.c1,a],[P.c2,b]].forEach(function(x){if(x[0]&&x[0].amt)t+=' · comm '+(x[0].ri==='r'?'received '+money(x[0].amt,'INR')+' from ':'issued '+money(x[0].amt,'INR')+' to ')+x[1]});return t}
@@ -1742,8 +1743,9 @@ function bookCanvases(c){
       });
     }else T(c.name+' — continued',28,92,{b:1,sz:22});
     var y0=headH;g.fillStyle='#eef0f4';g.fillRect(0,y0,W,40);
-    T('Date',28,y0+20,{b:1,sz:18,c:GREY});T('Narration',170,y0+20,{b:1,sz:18,c:GREY});
-    T('OUT ('+cur+')',600,y0+20,{b:1,sz:18,c:GREY,a:'right'});T('IN ('+cur+')',735,y0+20,{b:1,sz:18,c:GREY,a:'right'});T(c.balLabel,W-28,y0+20,{b:1,sz:18,c:GREY,a:'right'});
+    var XO=c.noBal?720:600,XI=c.noBal?W-28:735;
+    T(c.firstLabel||'Date',28,y0+20,{b:1,sz:18,c:GREY});T('Narration',c.noBal?90:170,y0+20,{b:1,sz:18,c:GREY});
+    T('OUT ('+cur+')',XO,y0+20,{b:1,sz:18,c:GREY,a:'right'});T('IN ('+cur+')',XI,y0+20,{b:1,sz:18,c:GREY,a:'right'});if(!c.noBal)T(c.balLabel,W-28,y0+20,{b:1,sz:18,c:GREY,a:'right'});
     var y=y0+40;
     if(first&&c.open!=null){
       g.fillStyle='#f7ecd2';g.fillRect(0,y,W,rowH);
@@ -1751,16 +1753,18 @@ function bookCanvases(c){
     }
     rows.forEach(function(q){
       var r=q.r,rh=q.h;
-      if(q.gi%2===0){g.fillStyle='#eef3fd';g.fillRect(0,y,W,rh)}
-      g.strokeStyle='#e2e5ea';g.lineWidth=1;g.beginPath();g.moveTo(0,y+rh-.5);g.lineTo(W,y+rh-.5);g.stroke();
-      T(r.d,28,y+20,{sz:18,c:GREY});q.ls.forEach(function(tx,li){T(tx,170,y+20+li*24)});
-      if(r.o)T(r.o,600,y+20,{a:'right',c:RED});if(r.i)T(r.i,735,y+20,{a:'right',c:GRN});
-      T(r.b,W-28,y+20,{a:'right',c:r.bc||INK});y+=rh
+      var si=r.si!=null?r.si:q.gi,NX=c.noBal?90:170;
+      if(si%2===0){g.fillStyle='#eef3fd';g.fillRect(0,y,W,rh)}
+      if(!r.sub){g.strokeStyle='#e2e5ea';g.lineWidth=1;g.beginPath();g.moveTo(0,y+.5);g.lineTo(W,y+.5);g.stroke()}
+      T(r.d,28,y+20,{sz:18,c:GREY});q.ls.forEach(function(tx,li){T(tx,NX,y+20+li*24,r.sub?{c:GREY,sz:19}:(r.bold&&li===0?{b:1}:{}))});
+      if(r.o)T(r.o,XO,y+20,{a:'right',c:RED});if(r.i)T(r.i,XI,y+20,{a:'right',c:GRN});
+      if(!c.noBal)T(r.b,W-28,y+20,{a:'right',c:r.bc||INK});y+=rh
     });
     if(!c.rows.length){T('No entries in this period.',170,y+24,{c:GREY});y+=rowH}
     if(last){
       g.strokeStyle=INK;g.lineWidth=2;g.beginPath();g.moveTo(0,y+4);g.lineTo(W,y+4);g.stroke();g.lineWidth=1;
-      T(c.closeLabel,170,y+40,{b:1,sz:24});T(c.closeText,W-28,y+40,{a:'right',b:1,sz:28,c:c.closeColor||INK});
+      if(c.totals){T(c.closeLabel,90,y+40,{b:1,sz:24});T(c.totals.o,XO,y+40,{a:'right',b:1,sz:24,c:RED});T(c.totals.i,XI,y+40,{a:'right',b:1,sz:24,c:GRN})}
+      else{T(c.closeLabel,170,y+40,{b:1,sz:24});T(c.closeText,W-28,y+40,{a:'right',b:1,sz:28,c:c.closeColor||INK})}
       notes.forEach(function(n,k){T(n,28,y+92+k*28,{sz:16,c:GREY})})
     }
     if(np>1)T('Page '+(pi+1)+' of '+np,W-28,H-24,{a:'right',sz:16,c:GREY});
@@ -1790,6 +1794,23 @@ function sheetCanvases(day,dt){
     cards:[{l:'OPENING CASH',t:money2(day.open,'AED')},{l:'CLOSING CASH',t:money2(day.close,'AED'),c:day.close<0?'#c0392b':'#1e8e4e'}],
     open:day.open,openLabel:'Opening cash',openText:money2(day.open,'AED'),rows:rows,closeLabel:'Closing cash',closeText:money2(day.close,'AED'),closeColor:day.close<0?'#c0392b':'#1e8e4e',notes:notes})
 }
+function inrCanvases(day,dt){
+  var rows=[],ord={},gl=[],sn=0,cn=0,any=false;
+  day.rows.forEach(function(p){if(!ord[p.grp]){ord[p.grp]=[];gl.push(p.grp)}ord[p.grp].push(p)});
+  function rk(p){return isCommRow(p)?9:!p.k?(p.dir==='out'?0:2):(p.k==='c1'||p.k==='cr'?1:3)}
+  gl.forEach(function(gp){sn++;var first=true;ord[gp].slice().sort(function(a,b){return rk(a)-rk(b)||a.id-b.id}).forEach(function(p){
+    if(isCommRow(p)){any=true;cn+=p.dir==='in'?p.amt:-p.amt;return}
+    var o=p.dir==='out'?money2(p.amt,'INR'):'',i=p.dir==='in'?money2(p.amt,'INR'):'';
+    if(p.k)rows.push({d:'',n:'↳ '+p.narr.split(' · ')[0],o:o,i:i,si:sn,sub:1});
+    else{rows.push({d:first?String(sn):'',n:p.acct+(p.dir==='out'&&p.narr&&p.narr!=='INR entry'?' · '+p.narr:''),o:o,i:i,si:sn,bold:1});first=false}
+  })});
+  cn=r2(cn);if(any)rows.push({d:'',n:(commAcct(S)||'COMMISSION')+' · net today',o:cn<0?money2(-cn,'INR'):'',i:cn>0?money2(cn,'INR'):'',si:sn+1,bold:1});
+  var bal=Math.abs(day.out-day.inn)<0.005;
+  return bookCanvases({kind:'CASH BOOK · INR',name:'INR cash book',period:'Date: '+fd(dt),asof:fd(todayDubai()),cur:'INR',noBal:1,firstLabel:'#',
+    cards:[{l:'TOTAL OUT',t:money2(day.out,'INR'),c:'#c0392b'},{l:'TOTAL IN',t:money2(day.inn,'INR'),c:'#1e8e4e'}],
+    rows:rows,closeLabel:'Total',totals:{o:money2(day.out,'INR'),i:money2(day.inn,'INR')},notes:[bal?'OUT and IN are equal. This sheet balances.':'OUT and IN differ by '+money2(Math.abs(day.out-day.inn),'INR')+'.','Printed '+fd(todayDubai())+'.']})
+}
+function inrPicture(){var day=inrDay(V.date);if(!day.rows.length){toast('No INR entries on '+fd(V.date));return}shareCanvases(inrCanvases(day,V.date),'Crown-INR-cash-book-'+V.date,'Crown INR cash book')}
 function downloadFile(f){var a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);document.body.removeChild(a)},1500)}
 function shareCanvases(cs,base,title){
   var files=[],n=0;
@@ -2274,7 +2295,7 @@ function driveCard(){
 /* ----- Boss's phone: view only. It loads the newest backup from Crown's Drive; nothing typed here, nothing sent back. ----- */
 function isViewer(){try{return localStorage.getItem('crown.role')==='boss'}catch(e){return false}}
 var VW={busy:false,file:null,msg:''};
-var VIEW_OK={ownmore:1,crownown:1,xcopy:1,mcpick:1,fold:1,openacct:1,stcur:1,stper:1,stmore:1,tbcur:1,tbsort:1,azp:1,dayview:1,findday:1,fndsrc:1,fndmore:1,sheetimg:1,stimg:1,dtfold:1,chdate:1,gotoday:1,settings:1,pick:1,vwrefresh:1,role:1,inrall:1,lock:1};
+var VIEW_OK={inrimg:1,ownmore:1,crownown:1,xcopy:1,mcpick:1,fold:1,openacct:1,stcur:1,stper:1,stmore:1,tbcur:1,tbsort:1,azp:1,dayview:1,findday:1,fndsrc:1,fndmore:1,sheetimg:1,stimg:1,dtfold:1,chdate:1,gotoday:1,settings:1,pick:1,vwrefresh:1,role:1,inrall:1,lock:1};
 function viewerBar(){
   if(!isViewer())return'';
   var c=drCfg(),t=c.vwAt?new Date(c.vwAt).toLocaleString('en-GB',{timeZone:'Asia/Dubai',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';
@@ -2379,6 +2400,7 @@ document.addEventListener('click',function(e){
   if(a==='reopen'){if(monthClosedFor(S,v)){closedStop(v);return}if(S.closed&&S.closed[v]){delete S.closed[v];S.chg=(S.chg||0)+1;save()}V.dayFrom='';V.date=v;V.pinned=v!==todayDubai();V.dayView='';V.fold.aedSheet=true;setTab('aed');toast('Day reopened: '+fd(v));return}
   if(a==='delacct'){delAcct(v);return}
   if(a==='sheetimg'){sheetPicture();return}
+  if(a==='inrimg'){inrPicture();return}
   if(a==='aedsave'){aedSave();return}
   if(a==='inrsave'){inrSave();return}
   if(a==='inrri'){var d=inrForm(),n=v[0],r=v[1];d['c'+n+'ri']=d['c'+n+'ri']===r?'':r;[].forEach.call(document.querySelectorAll('[data-act=inrri]'),function(x){var w=x.getAttribute('data-v');if(w[0]===n)x.classList.toggle('on',d['c'+n+'ri']===w[1])});return}
