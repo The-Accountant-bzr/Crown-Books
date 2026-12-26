@@ -852,7 +852,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-26.4';
+var APP_VERSION='2026-12-26.5';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1507,12 +1507,12 @@ function crownOwnLedger(){
 }
 function crownOwnCard(){
   var L=crownOwnLedger(),c=crownOwn(),hold=0,owe=0;c.list.forEach(function(x){if(x[1]>0)hold+=x[1];else owe+=-x[1]});
-  var cap=V.ownCap||150,hid=Math.max(0,L.rows.length-cap),shown=L.rows.slice(hid),tO=0,tI=0;
+  var cap=V.ownCap||150,hid=Math.max(0,L.rows.length-cap),shown=L.rows.slice(hid),tO=L.open<0?-L.open:0,tI=L.open>0?L.open:0;L.rows.forEach(function(r){if(r.d<0)tO+=-r.d;else tI+=r.d});
   var h='<div class="mute">Every entry that changed Crown\'s own money, from the opening balance. Entries where only someone else\'s money passed through (an agent paying in and taking out) do not show, because they leave Crown\'s own money the same.</div>'
    +'<div class="pic"><div class="scroll"><table class="sheet stmt"><tr><th>Date</th><th>Details</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr>'
    +'<tr class="opn"><td colspan="4"><b>Opening</b> <span class="mute">'+esc(openAsOf())+'</span></td><td class="n"><b>'+signed(L.open,'AED')+'</b></td></tr>';
   if(hid)h+='<tr class="opn"><td colspan="4"><button class="btn sec sm" data-act="ownmore">Show '+Math.min(hid,300)+' earlier ('+hid+' hidden)</button></td><td class="n"><b>'+signed(L.rows[hid-1].bal,'AED')+'</b></td></tr>';
-  shown.forEach(function(r,i){if(r.d<0)tO+=-r.d;else tI+=r.d;h+='<tr class="'+rowCls(r.date,i)+'"><td class="dd">'+esc(fds(r.date))+'</td><td class="nr">'+esc(r.narr)+'</td><td class="n oo">'+(r.d<0?money2(-r.d,'AED'):'')+'</td><td class="n ii">'+(r.d>0?money2(r.d,'AED'):'')+'</td><td class="n">'+signed(r.bal,'AED')+'</td></tr>'});
+  shown.forEach(function(r,i){h+='<tr class="'+rowCls(r.date,i)+'"><td class="dd">'+esc(fds(r.date))+'</td><td class="nr">'+esc(r.narr)+'</td><td class="n oo">'+(r.d<0?money2(-r.d,'AED'):'')+'</td><td class="n ii">'+(r.d>0?money2(r.d,'AED'):'')+'</td><td class="n">'+signed(r.bal,'AED')+'</td></tr>'});
   if(!L.rows.length)h+='<tr><td colspan="5" class="mute">No entries yet.</td></tr>';
   h+='<tr class="cls"><td colspan="2">Closing</td><td class="n oo">'+(tO?money2(r2(tO),'AED'):'')+'</td><td class="n ii">'+(tI?money2(r2(tI),'AED'):'')+'</td><td class="n">'+signed(L.close,'AED')+'</td></tr></table></div>'
    +'<div class="note">OUT = Crown paid out (expense, stock bought, money given). IN = Crown received (profit, stock sold, money taken in). Minus balance = Crown has used more than its own money.</div></div>'
@@ -1535,7 +1535,7 @@ function renderLedger(){
   function stk(n,c){return Math.abs(n)<0.005?nilTxt():'<span class="'+(n<0?'oo':'ii')+'">'+money(n,c)+'</span>'}
   var h='<div class="boxes">'
    +(function(){var co=crownOwn(),due=0;co.list.forEach(function(x){if(x[1]<0)due+=-x[1]});var cs=r2(co.own-due);return boxHtml('Crown\'s own AED',oiTxt(co.own,'AED'),'cash to sell: '+(Math.abs(cs)<0.005?'NIL':(cs<0?'OUT ':'')+money2(Math.abs(cs),'AED')),'crownown','',tone(co.own))})()
-   +boxHtml('DT stock',stk(dtP,'DT'),'USDT','dtfold','',tone(dtP))
+   +boxHtml('DT stock',oiTxt(-dtP,'DT'),dtP<-0.005?'wallet below zero: check':'kept in the wallet','dtfold','',tone(-dtP))
    +boxHtml('Aman AED',oiTxt(amB,'AED'),'tap for statement','openacct','AMAN',tone(amB))
    +boxHtml('AZ (Aman INR)',oiTxt(azB,'INR'),'tap for statement','openacct','AZ',tone(azB))
    +'</div>';
@@ -1549,7 +1549,7 @@ function renderLedger(){
     if(a.cur.length>1)sh+='<div class="chips">'+a.cur.map(function(c){return'<button class="chip'+(V.stmt.cur===c?' on':'')+'" data-act="stcur" data-v="'+c+'">'+c+'</button>'}).join('')+'</div>';
     sh+='<div class="chips">'+[['all','All'],['month','This month'],['last','Last month'],['custom','Custom']].map(function(p){return'<button class="chip'+(V.stmt.per===p[0]?' on':'')+'" data-act="stper" data-v="'+p[0]+'">'+p[1]+'</button>'}).join('')+'</div>';
     if(V.stmt.per==='custom')sh+='<div class="two"><input type="date" data-act2="stfrom" value="'+esc(V.stmt.from)+'"><input type="date" data-act2="stto" value="'+esc(V.stmt.to)+'"></div>';
-    var tO=0,tI=0;st.rows.forEach(function(r){tO+=r.out;tI+=r.inn});
+    var tO=st.open<0?-st.open:0,tI=st.open>0?st.open:0;st.rows.forEach(function(r){tO+=r.out;tI+=r.inn});
     var azMode=code==='AZ'&&V.stmt.cur==='INR',withP=azMode&&V.azp==='with',pRows=[],closeB=st.close;
     if(azMode){
       sh+='<div class="chips"><button type="button" class="chip'+(withP?'':' on')+'" data-act="azp" data-v="alone">AZ ledger alone</button><button type="button" class="chip'+(withP?' on':'')+'" data-act="azp" data-v="with">Include pendings</button></div>';
@@ -1609,6 +1609,7 @@ function dtLedger(){
     var g=gs[ix[k]];g.net=r2(g.net+(m.dir==='in'?m.qty:-m.qty));var t=(m.narr||'').match(/ · deal of (.*)$/);if(t)g.tag=t[1];
     if(m.name&&g.names.indexOf(m.name)<0)g.names.push(m.name)});
   var b=-((S.open&&S.open.DT)||0),tO=0,tI=0;
+  if(b<0)tO=-b;else tI=b;
   var b0=b,h='<div class="scroll"><table class="sheet stmt"><tr><th>Date</th><th>Narration</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr><tr class="opn"><td colspan="4"><b>Opening wallet</b></td><td class="n"><b>'+signed(b,'DT')+'</b></td></tr>',shown=0,anyLive=false;
   gs.forEach(function(g){
     if(Math.abs(g.net)<0.005)return;shown++;
