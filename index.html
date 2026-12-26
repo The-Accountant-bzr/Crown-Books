@@ -350,8 +350,9 @@ function parseLine(raw){
   var s=raw.replace(/ /g,' ').replace(/️/g,'').trim();
   var L={raw:raw.trim(),kind:'bad',name:'',via:null,rtl:false,vol:null,rate:null,op:null,letter:null,flags:[],side:null,cur:null,settle:'INR',inr:null,other:'',seg:0,row:0};
   var ft=s.match(/^(from|to)\s+(.+)$/i);if(ft){var F=parseLine(ft[2]);if(F.kind==='trf'||/^[^\d]+[-–]\s*[\d,.]+\s*$/.test(ft[2])){if(F.kind!=='trf'){F=parseLine(ft[2]+' py')}F.raw=L.raw;F.letter=/^from$/i.test(ft[1])?'v':'p';F.side=F.letter==='p'?'S':'B';F.fromTo=true;return F}}
-  var tf=s.match(/^(.+?)\s*[-–]\s*([\d,]+(?:\.\d+)?)\s*(py|pay|paid)?\s*(?:\(\s*comm?\.?\s*:?\s*([\d,]+(?:\.\d+)?)\s*\))?\s*(?:[-–.]\s*)?([pv])?\s*$/i);
-  if(tf&&(tf[3]||tf[4]!=null)&&!/[÷➗x×✖*@]/i.test(tf[1].replace(/[a-z]/gi,''))){L.kind='trf';L.name=normCode(tf[1]);L.vol=numTok(tf[2]).v;L.comm=tf[4]!=null?numTok(tf[4]).v:0;L.letter=tf[5]?tf[5].toLowerCase():null;L.side=L.letter==='p'?'S':L.letter==='v'?'B':null;L.cur='INR';return L}
+  var tf=s.match(/^(.+?)\s*[-–]\s*([\d,]+(?:\.\d+)?)\s*(?:[-–]\s*)?([a-z][a-z.]{1,11})?\s*(?:\(\s*comm?\.?\s*:?\s*([\d,]+(?:\.\d+)?)\s*\))?\s*(?:[-–.]\s*)?([pv])?\s*$/i);
+  if(tf&&tf[3]&&/^(aed|dt|inr|usdt|k|rs|x)$/i.test(tf[3]))tf=null;
+  if(tf&&(tf[4]!=null||/^(py|pay|paid)$/i.test(tf[3]||''))&&!/[÷➗x×✖*@]/i.test(tf[1].replace(/[a-z]/gi,''))){L.kind='trf';L.name=normCode(tf[1]);L.vol=numTok(tf[2]).v;L.comm=tf[4]!=null?numTok(tf[4]).v:0;L.place=tf[3]&&!/^paid$/i.test(tf[3])?tf[3].toUpperCase():'';L.letter=tf[5]?tf[5].toLowerCase():null;L.side=L.letter==='p'?'S':L.letter==='v'?'B':null;L.cur='INR';return L}
   var m=s.match(/^az\s*[-–:.]?\s*([\d,]+(?:\.\d+)?)\s*inr\s*(rcvd|received|rec|paid)\b/i);
   if(m){L.kind='inr';L.vol=numTok(m[1]).v;L.dirw=/paid/i.test(m[2])?'paid':'rcvd';return L}
   m=s.match(/^az\s*[-–:.]\s*([\d,]+(?:\.\d+)?)\s*(?:inr)?\s*[-–.]\s*([pv])\s*$/i);
@@ -477,7 +478,7 @@ function planBlock(S,b){
     tl.forEach(function(L){
       if(L.side==='S')L.letter='p';else if(L.side==='B')L.letter='v';
       if(!L.letter){err('Choose P (the person who received the INR, owes Crown) or V (the person who gave the INR, Crown owes him) for '+L.name+'.',L);return}
-      var amt=r2(L.vol+L.comm),narr='Transfer '+money(L.vol,'INR')+(L.comm?' + comm '+money(L.comm,'INR'):'');
+      var amt=r2(L.vol+L.comm),narr='Transfer '+money(L.vol,'INR')+(L.place?' at '+L.place:'')+(L.comm?' + comm '+money(L.comm,'INR'):'');
       if(L.letter==='p'){tp+=L.vol;cp+=L.comm;post(L.name,'INR','out',amt,narr,L)}else{tv+=L.vol;cv+=L.comm;post(L.name,'INR','in',amt,narr,L)}
     });
     tp=r2(tp);tv=r2(tv);P.tally.push({lines:[['Received by P (owes Crown)',tp],['Given by V (Crown owes)',tv]],cur:'INR',ok:Math.abs(tp-tv)<=0.005,diff:r2(tp-tv),note:'Commission: in '+money(cp,'INR')+', out '+money(cv,'INR')+', profit '+money(r2(cp-cv),'INR')+' INR'});
@@ -869,7 +870,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-26.6';
+var APP_VERSION='2026-12-26.7';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1588,7 +1589,7 @@ function renderLedger(){
      +'<div class="note">Balance: minus (−) = you owe us · plus (+) = we owe you</div></div>'
      +liveKey(st.rows.some(function(r){return !isClosed(r.date)}))+'<div class="flag '+(closeB<0?'bad':'okf')+' big"><b>'+esc(code)+' '+cc+(withP?' with pendings':'')+': '+esc(words(closeB,cc))+'</b></div>';
     sh+='<button class="btn sec" data-act="stimg">Share statement image</button>';
-    h+=card('lgStmt',esc(code)+' · '+esc(a.type)+(a.rtl?' · retail':''),sh,true)
+    h+=card('lgStmt',esc(code)+' · '+esc(a.type),sh,true)
   }
   h+=card('lgEntry','Find an entry',fndChips()+'<input type="text" id="fnd" autocomplete="off" placeholder="Amount, name, narration or date" value="'+esc(V.fndQ||'')+'"><div class="mute" style="margin:6px 2px">Pick a book, then type an amount (like 250.58), an account code, a word from the narration, or a date (like 15-Dec). Tap a result to open that day.</div><div id="fndRes">'+findHtml(V.fndQ||'')+'</div>',false);
   h+=card('lgBal','Trial balance',balList(),true);
@@ -1961,7 +1962,7 @@ function renderSettings(){
    +'<label class="l">Expense currency</label><select id="naCur"><option value="AED">AED</option><option value="INR">INR</option></select>'
    +'<label class="l">Other names (comma separated)</label><input type="text" id="naAl">'
    +(V.unlock?'<div class="two"><div><label class="l">Opening AED</label><input type="number" inputmode="decimal" step="any" id="naOA"></div><div><label class="l">Opening INR</label><input type="number" inputmode="decimal" step="any" id="naOI"></div></div>':'<div class="mute" style="margin-top:6px">A new account starts at zero. Opening balances of accounts are set only after unlocking above.</div>')
-   +'<label class="mute"><input type="checkbox" id="naRtl"> Retail (RTL)</label>'
+
    +'<div style="height:8px"></div><button class="btn" data-act="addacct">Add account</button></details>'
    +'<div style="height:6px"></div><table class="sheet">'+Object.keys(S.accounts).sort().map(function(k){var a=S.accounts[k];return'<tr><td><b>'+esc(k)+'</b>'+(a.aliases&&a.aliases.length?'<div class="mute">also '+esc(a.aliases.join(', '))+'</div>':'')+'</td><td class="mute">'+esc(a.type)+(a.rtl?' · RTL':'')+'<br>'+a.cur.join(' + ')+'</td><td class="act"><button data-act="editacct" data-v="'+esc(k)+'">Edit</button></td></tr>'}).join('')+'</table>',false);
   h+=card('stPlaces','Where cash is: place names','<div class="mute">The boxes shown in "Where cash is" on the AED cash tab. Separate names with commas.</div><input type="text" id="plNames" value="'+esc(S.places.join(', '))+'"><div style="height:8px"></div><button class="btn sec" data-act="saveplaces">Save names</button>',false);
@@ -1999,7 +2000,7 @@ function delAcct(code){
 }
 function addAcct(){
   var al=($('naAl').value||'').split(',').map(function(x){return x.trim()}).filter(Boolean);
-  var r=addAccount(S,{code:$('naCode').value,type:$('naType').value,cur:$('naCur').value,aliases:al,rtl:$('naRtl').checked,open:V.unlock&&$('naOA')?{AED:$('naOA').value,INR:$('naOI').value}:{}});
+  var r=addAccount(S,{code:$('naCode').value,type:$('naType').value,cur:$('naCur').value,aliases:al,open:V.unlock&&$('naOA')?{AED:$('naOA').value,INR:$('naOI').value}:{}});
   if(r.err){toast(r.err);return}
   save();toast(r.ok+' added');render()
 }
@@ -2009,7 +2010,7 @@ function editAcct(code){
   var h='<h3>'+esc(code)+'</h3>'+(fixed?'':'<label class="l">Account code</label><input type="text" id="eaCode" value="'+esc(code)+'" autocapitalize="characters"><div class="mute">Changing it moves every entry to the new code. The old code is kept as another name, so old messages still match.</div>')+'<label class="l">Other names (comma separated)</label><input type="text" id="eaAl" value="'+esc((a.aliases||[]).join(', '))+'">';
   a.cur.forEach(function(c){h+=V.unlock?'<label class="l">Opening '+c+' (+ we owe them, − they owe us)</label><input type="number" inputmode="decimal" step="any" id="eaO'+c+'" value="'+((a.open&&a.open[c])||0)+'">':'<div class="lockrow"><span>Opening '+c+' (locked)</span><b>'+money2((a.open&&a.open[c])||0,c)+'</b></div>'});
   if(a.type!=='partner')h+='<label class="l">Type</label><select id="eaType">'+[['customer','Customer (AED and INR)'],['agent','Agent (AED only)'],['expense','Expense (counts against profit)']].map(function(o){return'<option value="'+o[0]+'"'+(a.type===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>';
-  if(a.type!=='partner')h+='<label class="mute"><input type="checkbox" id="eaRtl"'+(a.rtl?' checked':'')+'> Retail (RTL)</label><div style="height:12px"></div><button class="btn sec" style="color:var(--bad)" data-act="delacct" data-v="'+esc(code)+'">Delete this account</button>';
+  if(a.type!=='partner')h+='<div style="height:12px"></div><button class="btn sec" style="color:var(--bad)" data-act="delacct" data-v="'+esc(code)+'">Delete this account</button>';
   modal(h,'Save',function(){
     var al=$('eaAl').value.split(',').map(normCode).filter(Boolean),bad='';
     al.forEach(function(x){var f=findAcct(S,x);if(f&&f!==code)bad=x});
@@ -2025,7 +2026,6 @@ function editAcct(code){
     var nt=$('eaType')?$('eaType').value:a.type;
     if(nt!==a.type){var ncur=nt==='customer'?['AED','INR']:['AED'];if(ncur.indexOf('INR')<0&&a.cur.indexOf('INR')>=0&&Math.abs(bal(S,code,'INR'))>=0.005){toast(code+' has an INR balance. Clear it before making it '+nt);return false}a.type=nt;a.cur=ncur;a.open=a.open||{};ncur.forEach(function(c){if(a.open[c]==null)a.open[c]=0});S.rev=(S.rev||0)+1}
     a.aliases=al;if(V.unlock)a.cur.forEach(function(c){a.open[c]=r2(+$('eaO'+c).value||0)});
-    if($('eaRtl'))a.rtl=$('eaRtl').checked;
     save();if(!rr0)toast('Saved');render(true)
   })
 }
