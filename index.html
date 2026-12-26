@@ -325,7 +325,7 @@ function stockPos(S,cur){
 function byDateId(a,b){return a.date<b.date?-1:a.date>b.date?1:a.id-b.id}
 
 /* ---------- reading the boss's message ---------- */
-var RO=10;
+var RO=1;
 var HDR=/^\s*[*_~]*\s*(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{2,4})\s*[*_~]*\s*(?:\(\s*(\d+)\s*\))?\s*(?:[-–]?\s*(?:transfer|trf|trz)\s*)?$/i;
 var OPRE='([*×✖➗÷@]|(?<=[\\d\\s])[xX](?=\\s*[\\d.]))';
 var GEN=new RegExp('^(.*?)\\s*[-–:]?\\s*(?:([\\d][\\d,]*(?:\\.\\d+)?)\\s*)?'+OPRE+'\\s*([\\d][\\d,./]*)?\\s*(.*)$','i');
@@ -571,10 +571,12 @@ function planBlock(S,b){
         var bossInr=il2.vol;il2.vol=r2(amt);
         var sold=L.side!=='B';
         post(L.name,'AED',sold?'in':'out',L.vol,'AED '+money(L.vol,'AED')+' × '+L.rate+', INR '+money(il2.vol,'INR')+' via AZ',L);
-        post('AZ','INR',sold?'out':'in',il2.vol,'INR rcvd '+money(il2.vol,'INR')+' ('+L.name+') for AED '+money(L.vol,'AED')+' @ '+L.rate,il2);
+        post(L.name,'INR',sold?'out':'in',il2.vol,'AED '+money(L.vol,'AED')+' × '+L.rate+' = INR '+money(il2.vol,'INR'),L);
+        post(L.name,'INR',sold?'in':'out',il2.vol,'INR '+(sold?'paid':'received')+' via AZ',il2);
+        post('AZ','INR',sold?'out':'in',il2.vol,'INR '+(sold?'rcvd':'paid')+' '+money(il2.vol,'INR')+' ('+L.name+') for AED '+money(L.vol,'AED')+' @ '+L.rate,il2);
         P.moves.push({date:date,cur:'AED',dir:sold?'out':'in',qty:L.vol,rate:L.rate,layer:!sold,consume:sold,pos:false,name:L.name,narr:(sold?'Sold ':'Bought ')+narr+' (cash is in the cash book)'});
         P.tally.push({cur:'INR',lines:[['Line (volume × rate)',amt],['Boss wrote',r2(bossInr)]],diff:r2(amt-bossInr),ok:true,note:'Round-offs up to ₹'+RO+' are posted at the exact amount'});
-        P.info.push('Crown '+(sold?'sold':'bought')+' AED. '+L.name+' AED ledger '+(sold?'IN':'OUT')+' '+money(L.vol,'AED')+' (clears the cash book entry). AZ INR '+(sold?'OUT':'IN')+' '+money(il2.vol,'INR')+'. The cash book moves the AED cash, so the stock is not moved again.')
+        P.info.push('Crown '+(sold?'sold':'bought')+' AED. '+L.name+' AED ledger '+(sold?'IN':'OUT')+' '+money(L.vol,'AED')+' (clears the cash book entry). '+L.name+' INR ledger: '+(sold?'OUT':'IN')+' '+money(il2.vol,'INR')+' for the AED, then '+(sold?'IN':'OUT')+' '+money(il2.vol,'INR')+' via AZ. AZ INR '+(sold?'OUT':'IN')+' '+money(il2.vol,'INR')+'. The cash book moves the AED cash, so the stock is not moved again.')
       } else if(L.settle==='AED'&&L.cur==='DT'){
         if(L.sideFromLeftover)P.info.push('Row '+(L.row+1)+' has no P or V. The '+L.cur+' line below is '+String(left[0]&&left[0].letter||'').toUpperCase()+' (kept in the wallet), so this line is read as a '+(L.side==='S'?'sale (P)':'purchase (V)')+'.');
         var xr=L.ref&&L.ref.rate>0?L.ref.rate:null,inrEq=xr||anyAedRate(S,date);
@@ -850,7 +852,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-26.2';
+var APP_VERSION='2026-12-26.3';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
