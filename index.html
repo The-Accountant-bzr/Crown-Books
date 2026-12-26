@@ -753,9 +753,10 @@ function planMonthClose(S,m,today){
   var prevOpen=null;Object.keys(S.months||{}).length&&(function(){var ds={};S.post.forEach(function(p){if(p.date<from)ds[p.date.slice(0,7)]=1});Object.keys(ds).sort().forEach(function(k){if(!S.months[k]&&!prevOpen)prevOpen=k})})();
   if(prevOpen)P.errors.push({m:'Close '+prevOpen+' first. Months are closed in order.'});
   var ps=profitSummary(S,from,to);P.ps=ps;
-  var gross=r2(ps.deal+ps.dt+(ps.commOld||0)),narr='Profit for '+fd(from).slice(3);
+  if(ps.commPend)P.errors.push({m:'Commission ₹'+money(ps.commPend,'INR')+' has no AED rate yet. Type the day rate in the Profit summary first.'});
+  var gross=r2(ps.deal+ps.dt+(ps.commOld||0)+(ps.commConv||0)),narr='Profit for '+fd(from).slice(3);
   function post(code,cur,dir,amt,n){if(Math.abs(amt)<0.005)return;P.posts.push({acct:code,cur:cur,dir:dir,amt:r2(Math.abs(amt)),narr:n,date:to,row:-1})}
-  post('RESERVE','AED',gross>=0?'in':'out',gross,narr+' (deals '+ps.deal.toFixed(2)+', DT '+ps.dt.toFixed(2)+')');
+  post('RESERVE','AED',gross>=0?'in':'out',gross,narr+' (deals '+ps.deal.toFixed(2)+', DT '+ps.dt.toFixed(2)+((ps.commOld||0)+(ps.commConv||0)?', commission '+r2((ps.commOld||0)+(ps.commConv||0)).toFixed(2):'')+')');
   var expT={AED:0,INR:0};
   Object.keys(S.accounts).forEach(function(k){var a=S.accounts[k];if(a.type!=='expense')return;a.cur.forEach(function(cur){
     var b=bal(S,k,cur,to);if(Math.abs(b)<0.005)return;
@@ -763,9 +764,10 @@ function planMonthClose(S,m,today){
     post('RESERVE',cur,b<0?'out':'in',b,'Month end '+fd(from).slice(3)+': expenses '+k);expT[cur]=r2(expT[cur]+(-b))})});
   var CA=commAcct(S),comT={AED:0,INR:0};
   if(CA)S.accounts[CA].cur.forEach(function(cur){var b=bal(S,CA,cur,to);if(Math.abs(b)<0.005)return;
+    if(cur==='INR'){post(CA,'INR',b<0?'in':'out',b,'Month end '+fd(from).slice(3)+': converted to AED at each day\'s rate (in the profit to RESERVE)');comT.INR=r2(b);return}
     post(CA,cur,b<0?'in':'out',b,'Month end '+fd(from).slice(3)+': cleared to RESERVE');
     post('RESERVE',cur,b<0?'out':'in',b,'Month end '+fd(from).slice(3)+': commission');comT[cur]=r2(b)});
-  P.commAED=comT.AED;P.commINR=comT.INR;
+  P.commAED=r2(comT.AED+(ps.commConv||0));P.commINR=comT.INR;
   P.gross=r2(gross+comT.AED);P.expAED=expT.AED;P.expINR=expT.INR;P.net=r2(P.gross-expT.AED);
   P.reserveBefore=bal(S,'RESERVE','AED');P.reserveAfter=r2(P.reserveBefore+P.net);
   P.ok=!P.errors.length;return P
@@ -829,6 +831,10 @@ function profitLines(S){
     else{var d=dayRate(S,m.date);if(m.bad)note='needs an AED rate to value the DT bought or sold in AED';else if(d){rate=d.rate;aed=r2(m.profitINR/d.rate)}else note='needs an AED rate for '+fd(m.date)}
     out.push({date:m.date,kind:'fifo',cur:m.cur,aed:aed,inr:m.profitINR,rate:rate,note:note,qty:m.qty,saleRate:m.saleRate,costRate:m.costRate,costDate:m.costDate,costName:m.costName,name:m.name,grp:m.grp})
   });
+  var CA=commAcct(S),cd={};
+  if(CA)S.post.forEach(function(p){if(p.acct!==CA||p.cur!=='INR')return;var bk=blockById(S,p.grp);if(bk&&bk.type==='monthclose')return;cd[p.date]=(cd[p.date]||0)+(p.dir==='in'?p.amt:-p.amt)});
+  Object.keys(cd).forEach(function(dt){var v=r2(cd[dt]);if(Math.abs(v)<0.005)return;var d=dayRate(S,dt);
+    out.push({date:dt,kind:'comm',cur:'INR',aed:d?r2(v/d.rate):null,inr:v,rate:d?d.rate:null,text:'Commission ₹'+money(v,'INR')+(d?' ÷ '+(Math.round(d.rate*10000)/10000):''),note:d?'':'needs an AED rate for '+fd(dt)})});
   out.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});
   return{lines:out,fifo:f}
 }
@@ -843,11 +849,12 @@ function profitTotals(S,from,to){
 
 /* profit summary: deals, DT, commission, expenses, net (AED) */
 function profitSummary(S,from,to){
-  var pl=profitLines(S),deal=0,dt=0,pend=0,exp=0,expInr=0,comm=0;
+  var pl=profitLines(S),deal=0,dt=0,pend=0,exp=0,expInr=0,comm=0,commInrL=0,commPend=0,commConv=0;
   pl.lines.forEach(function(x){
     if(from&&x.date<from)return;if(to&&x.date>to)return;
-    if(x.aed==null){pend+=x.inr||0;return}
-    if(x.kind==='comm')comm+=x.aed;else if(x.kind==='fifo'&&x.cur==='DT')dt+=x.aed;else deal+=x.aed
+    if(x.kind==='comm'&&x.cur==='INR')commInrL+=x.inr;
+    if(x.aed==null){pend+=x.inr||0;if(x.kind==='comm'&&x.cur==='INR')commPend+=x.inr;return}
+    if(x.kind==='comm'){comm+=x.aed;if(x.cur==='INR')commConv+=x.aed}else if(x.kind==='fifo'&&x.cur==='DT')dt+=x.aed;else deal+=x.aed
   });
   S.post.forEach(function(p){
     var a=S.accounts[p.acct];if(!a||a.type!=='expense')return;
@@ -856,11 +863,11 @@ function profitSummary(S,from,to){
     var v=p.dir==='out'?p.amt:-p.amt;
     if(p.cur==='AED')exp+=v;else expInr+=v
   });
-  var CA=commAcct(S),cAed=0,cInr=0,commOld=comm;
-  if(CA)S.post.forEach(function(p){if(p.acct!==CA)return;var bk=blockById(S,p.grp);if(bk&&bk.type==='monthclose')return;
-    if(from&&p.date<from)return;if(to&&p.date>to)return;var v=p.dir==='in'?p.amt:-p.amt;if(p.cur==='AED')cAed+=v;else cInr+=v});
-  deal=r2(deal);dt=r2(dt);exp=r2(exp);commOld=r2(commOld);cAed=r2(cAed);comm=r2(commOld+cAed);
-  return{deal:deal,dt:dt,comm:comm,commOld:commOld,commAed:cAed,commInr:r2(cInr),exp:exp,expInr:r2(expInr),pendInr:r2(pend),net:r2(deal+dt+comm-exp),netInr:r2(cInr-expInr)}
+  var CA=commAcct(S),cAed=0,commOld=r2(comm-commConv);
+  if(CA)S.post.forEach(function(p){if(p.acct!==CA||p.cur!=='AED')return;var bk=blockById(S,p.grp);if(bk&&bk.type==='monthclose')return;
+    if(from&&p.date<from)return;if(to&&p.date>to)return;cAed+=p.dir==='in'?p.amt:-p.amt});
+  deal=r2(deal);dt=r2(dt);exp=r2(exp);cAed=r2(cAed);comm=r2(comm+cAed);
+  return{deal:deal,dt:dt,comm:comm,commOld:commOld,commConv:r2(commConv),commAed:cAed,commInr:r2(commInrL),commPend:r2(commPend),exp:exp,expInr:r2(expInr),pendInr:r2(pend),net:r2(deal+dt+comm-exp)}
 }
 
 /* ---------- statements ---------- */
@@ -897,7 +904,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-26.10';
+var APP_VERSION='2026-12-26.11';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1931,7 +1938,7 @@ function monthCard(){
   function row(l,v,cls){return'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+l+'</td><td class="n">'+v+'</td></tr>'}
   h+='<table class="sheet" style="margin-top:8px">'+row('Deals profit',signed(P.ps.deal,'AED'))+row('DT profit',signed(P.ps.dt,'AED'))+(P.commAED?row('Commission (AED)',signed(P.commAED,'AED')):'')+row('Less expenses (AED)',P.expAED?'−'+money2(P.expAED,'AED'):'0.00')
    +row('Net profit to RESERVE','<b>'+signed(P.net,'AED')+'</b>','tot')+row('RESERVE now',signed(P.reserveBefore,'AED'))+row('RESERVE after',signed(P.reserveAfter,'AED'))+'</table>';
-  if(P.commINR)h+='<div class="mute">INR commission '+signed(P.commINR,'INR')+' moves to RESERVE INR.</div>';
+  if(P.commINR)h+='<div class="mute">INR commission '+signed(P.commINR,'INR')+' is converted to AED at each day\'s rate and counted in the profit above.</div>';
   if(P.expINR)h+='<div class="mute">INR expenses '+money2(P.expINR,'INR')+' also move to RESERVE INR.</div>';
   if(P.ps.pendInr)h+='<div class="flag warn">INR '+money2(P.ps.pendInr,'INR')+' of profit has no AED rate yet and is not included.</div>';
   h+='<div class="mute" style="margin-top:6px">Posts on '+esc(fd(P.to))+': the profit goes to RESERVE (IN), each expense account is cleared to zero against RESERVE. Nothing else changes.</div>';
@@ -1981,16 +1988,16 @@ function renderDay(){
    +prow('Deals profit',sg(sd.deal),sg(sm.deal))+prow('DT profit',sg(sd.dt),sg(sm.dt))+prow('Commission (AED)',sg(sd.comm),sg(sm.comm))
    +prow('Less expenses',sd.exp?'−'+money2(sd.exp,'AED'):'0.00',sm.exp?'−'+money2(sm.exp,'AED'):'0.00')
    +prow('Net profit (AED)','<span class="'+(sd.net<0?'oo':'ii')+'">'+sg(sd.net)+'</span>','<span class="'+(sm.net<0?'oo':'ii')+'">'+sg(sm.net)+'</span>','tot')+'</table>'
-   +'<div class="mute" style="margin-top:6px">All in AED. Deals profit = division groups and AED sold to Aman. DT profit = USDT deals at the day\'s AED rate. Profit goes to the reserve account at month end.</div>';
+   +'<div class="mute" style="margin-top:6px">All in AED. Deals profit = division groups and AED sold to Aman. DT profit = USDT deals at the day\'s AED rate. Commission = the day\'s INR commission ÷ that day\'s AED rate. Profit goes to the reserve account at month end.</div>';
   if(sm.pendInr)ph+='<div class="flag warn">INR '+money2(sm.pendInr,'INR')+' of profit is waiting for an AED rate (see below).</div>';
-  if(sd.commInr||sm.commInr)ph+='<table class="sheet" style="margin-top:6px"><tr><td>Commission in INR</td><td class="n">'+(sd.commInr?signed(sd.commInr,'INR'):'0.00')+'</td><td class="n">'+(sm.commInr?signed(sm.commInr,'INR'):'0.00')+'</td></tr></table><div class="mute">INR commission stays in INR (not converted). It moves to RESERVE INR at month end. Tap the '+esc(commAcct(S)||'COMMISSION')+' ledger for each line.</div>';
+  if(sd.commInr||sm.commInr)ph+='<div class="mute">Commission in INR: today '+money2(sd.commInr,'INR')+' · this month '+money2(sm.commInr,'INR')+'. Each day is divided by that day\'s AED rate and counted in AED above.</div>';
   if(sm.expInr)ph+='<div class="mute">Expenses in INR this month: '+money2(sm.expInr,'INR')+' (not converted).</div>';
   var pl=profitLines(S).lines.filter(function(x){return x.date.slice(0,7)===ym});
-  var need={};pl.forEach(function(x){if(x.aed==null&&x.cur==='DT')need[x.date]=1});
-  Object.keys(need).forEach(function(dt){ph+='<div class="flag warn">No AED deal on '+esc(fd(dt))+', so DT profit has no AED rate. Type the day rate: <input type="number" inputmode="decimal" step="any" id="dr_'+dt+'" style="width:110px;padding:6px;font-size:16px"> <button class="btn sm" data-act="setrate" data-v="'+dt+'">Confirm</button></div>'});
+  var need={};pl.forEach(function(x){if(x.aed==null&&(x.cur==='DT'||x.kind==='comm'))need[x.date]=1});
+  Object.keys(need).forEach(function(dt){ph+='<div class="flag warn">No AED deal on '+esc(fd(dt))+', so DT profit or commission has no AED rate. Type the day rate: <input type="number" inputmode="decimal" step="any" id="dr_'+dt+'" style="width:110px;padding:6px;font-size:16px"> <button class="btn sm" data-act="setrate" data-v="'+dt+'">Confirm</button></div>'});
   if(pl.length){
     ph+='<details><summary>Profit lines this month ('+pl.length+')</summary><div class="scroll"><table><tr><th>Date</th><th>Line</th><th class="n">INR</th><th class="n">AED</th></tr>'+pl.map(function(x){
-      var t=x.kind==='group'?x.text:(x.cur+' '+money2(x.qty,x.cur)+' sold '+r4(x.saleRate)+' vs batch '+r4(x.costRate)+' ('+fd(x.costDate)+(x.costName?', '+x.costName:'')+')'+(x.name?' · '+x.name:''));
+      var t=x.kind==='group'||x.kind==='comm'?x.text:(x.cur+' '+money2(x.qty,x.cur)+' sold '+r4(x.saleRate)+' vs batch '+r4(x.costRate)+' ('+fd(x.costDate)+(x.costName?', '+x.costName:'')+')'+(x.name?' · '+x.name:''));
       return'<tr><td>'+esc(fd(x.date))+'</td><td>'+esc(t)+(x.rate&&x.kind==='fifo'?'<div class="mute">at AED rate '+r4(x.rate)+'</div>':'')+(x.note?'<div class="mute">'+esc(x.note)+'</div>':'')+'</td><td class="n">'+(x.inr==null?'':signed(x.inr,'INR'))+'</td><td class="n">'+(x.aed==null?'?':signed(x.aed,'AED'))+'</td></tr>'
     }).join('')+'</table></div></details>'
   }
@@ -2447,7 +2454,7 @@ document.addEventListener('click',function(e){
   if(a==='drforget'){drSave({});DTOK=null;toast('Google Drive disconnected. Files already in Drive stay there.');render(true);return}
   if(a==='setrate'){
     var rv=+($('dr_'+v).value||0);if(!(rv>0)){toast('Type a rate');return}
-    modal('<h3>Use AED rate '+r4(rv)+' for '+esc(fd(v))+'?</h3><div class="mute">It turns the DT profit of that day into AED.</div>','Confirm',function(){S.dayRate[v]=rv;save();toast('Saved');render(true)});return
+    modal('<h3>Use AED rate '+r4(rv)+' for '+esc(fd(v))+'?</h3><div class="mute">It turns the DT profit and the commission of that day into AED.</div>','Confirm',function(){S.dayRate[v]=rv;save();toast('Saved');render(true)});return
   }
 });
 function perLabel(rg){return(rg[0]?fd(rg[0]):'start')+' to '+(rg[1]?fd(rg[1]):fd(todayDubai()))}
