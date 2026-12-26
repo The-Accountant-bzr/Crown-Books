@@ -47,6 +47,7 @@ label.l{font-size:11px;color:var(--mute);display:block;margin:8px 0 2px}
 .btn.sec{box-shadow:none;background:var(--bg);color:var(--ink);border:0;font-weight:500;font-size:15px;padding:10px}
 .btn.danger{background:var(--bad)}
 .btn.sm{width:auto;padding:8px 12px;font-size:14px}
+.lnk{background:none;border:0;padding:0 2px;color:var(--mute,#6b7280);font-size:.8em;text-decoration:underline;cursor:pointer}
 .ibox{border:1px solid var(--line,#e2e5ea);border-left:4px solid var(--in);border-radius:12px;padding:8px 10px 10px;margin:10px 0 0}
 .ibox.out{border-left-color:var(--out)}
 .ibox .ihd{display:flex;gap:8px;align-items:baseline;margin-bottom:6px}.ibox.out .ihd b{color:var(--out)}.ibox.in .ihd b{color:var(--in)}
@@ -908,7 +909,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-26.14';
+var APP_VERSION='2026-12-26.15';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1587,28 +1588,36 @@ function crownOwnLedger(){
   var run=r2(open);rows.forEach(function(r){run=r2(run+r.d);r.bal=run});
   return{open:r2(open),rows:rows,close:run}
 }
+/* Crown's book, cash day: only AED cash book entries that are Crown's own money.
+   Counted by default: expense and commission accounts, CROWN, RTL, and anyone who is a customer in a bank (division) deal.
+   Not counted: Aman, agents and anyone whose cash only passes through. The bookkeeper can switch any account on or off. */
+function cbCounts(code){var a=S.accounts[code];if(!a)return false;if(a.cbk!=null)return !!a.cbk;
+  if(a.type==='expense'||a.type==='commission'||code==='CROWN'||code==='RTL')return true;
+  if(a.type==='partner')return false;
+  var ix=IX(S);if(!ix.__cbdiv){var m={};S.post.forEach(function(p){if(p.cur!=='AED')return;var bk=blockById(S,p.grp);if(bk&&bk.type==='div')m[p.acct]=1});Object.defineProperty(ix,'__cbdiv',{value:m,enumerable:false})}
+  return !!ix.__cbdiv[code]}
+function cbRows(){var out=[];S.post.forEach(function(p){if(p.cur!=='AED')return;var bk=blockById(S,p.grp);if(!bk||bk.type!=='aedcash')return;out.push({date:p.date,acct:p.acct,d:p.dir==='in'?p.amt:-p.amt,narr:p.narr,id:p.id,on:cbCounts(p.acct)})});
+  out.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:a.id-b.id});return out}
 function crownDayHtml(d){
-  var L=crownOwnLedger(),op=L.open,rows=[];
-  L.rows.forEach(function(r){if(r.date<d)op=r.bal;else if(r.date===d)rows.push(r)});
-  var mv=0;rows.forEach(function(r){mv+=r.d});mv=r2(mv);var cl=r2(op+mv);
-  var ck=(S.ownChk&&S.ownChk[d])||{},prev=null;
-  if(S.ownChk)Object.keys(S.ownChk).sort().forEach(function(k){if(k<d&&S.ownChk[k].open!=null)prev=k});
-  var sugg=ck.open!=null?ck.open:null;
-  if(sugg==null&&prev){var p0=S.ownChk[prev].open;L.rows.forEach(function(r){if(r.date>=prev&&r.date<d)p0+=r.d});sugg=r2(p0)}
+  var R=cbRows(),A=S.cbAnchor||null,mv={},days={};
+  R.forEach(function(r){if(r.on)mv[r.date]=r2((mv[r.date]||0)+r.d)});
+  function openOn(x){if(!A)return null;var v=A.open;Object.keys(mv).forEach(function(k){if(x>A.date&&k>=A.date&&k<x)v+=mv[k];if(x<A.date&&k>=x&&k<A.date)v-=mv[k]});return r2(v)}
+  var op=openOn(d),rows=R.filter(function(r){return r.date===d}),on=rows.filter(function(r){return r.on}),off=rows.filter(function(r){return !r.on});
+  var m=r2(mv[d]||0);
   var h='<div class="two" style="margin-bottom:6px"><button class="btn sec sm" data-act="ownday" data-v="-1">◀ Day before</button><button class="btn sec sm" data-act="ownday" data-v="1">Next day ▶</button></div>'
+   +'<div class="mute" style="margin-bottom:6px">Counted like the bookkeeper\'s Crown book: only cash that really came in or went out for Crown (from the AED cash book), on the day it moved.</div>'
    +'<div class="pic"><div class="scroll"><table class="sheet stmt"><tr><th>#</th><th>Details</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr>'
-   +'<tr class="opn"><td colspan="4"><b>Opening '+esc(fd(d))+'</b> <span class="mute">(app)</span></td><td class="n"><b>'+signed(op,'AED')+'</b></td></tr>';
-  var run=op;rows.forEach(function(r,i){run=r2(run+r.d);h+='<tr class="'+rowCls(r.date,i)+'"><td class="dd">'+(i+1)+'</td><td class="nr">'+esc(r.narr)+'</td><td class="n oo">'+(r.d<0?money2(-r.d,'AED'):'')+'</td><td class="n ii">'+(r.d>0?money2(r.d,'AED'):'')+'</td><td class="n">'+signed(run,'AED')+'</td></tr>'});
-  if(!rows.length)h+='<tr><td colspan="5" class="mute">No entry changed Crown\'s own money on this day.</td></tr>';
-  h+='<tr class="cls"><td colspan="2">Closing <span class="mute">(app)</span></td><td class="n oo"></td><td class="n ii"></td><td class="n">'+signed(cl,'AED')+'</td></tr></table></div></div>'
-   +'<div class="mute" style="margin-top:4px">Today\'s movement: '+(mv<0?'OUT ':'IN ')+money2(Math.abs(mv),'AED')+' ('+rows.length+' entr'+(rows.length===1?'y':'ies')+')</div>';
-  h+='<div class="rv" style="margin-top:8px"><b>Check with your book</b><div class="mute">Type the Crown opening balance your book shows for '+esc(fd(d))+' (minus = OUT). The app adds today\'s movements to it. It does not change any account.</div>'
-   +'<div class="crow" style="grid-template-columns:1fr auto"><input type="number" inputmode="decimal" step="any" id="ownBook" value="'+(ck.open!=null?ck.open:'')+'" placeholder="'+(sugg!=null?'Suggested '+sugg:'Book opening, e.g. -430.58')+'"><button class="btn sm" data-act="ownchk" data-v="'+d+'">Save</button></div>';
-  if(ck.open!=null){var bc=r2(ck.open+mv),gap=r2(ck.open-op);
-    h+='<table class="sheet" style="margin-top:8px"><tr><td>Book opening</td><td class="n">'+signed(ck.open,'AED')+'</td></tr><tr><td>+ today\'s movement</td><td class="n">'+signed(mv,'AED')+'</td></tr><tr class="tot"><td>Book closing should be</td><td class="n">'+signed(bc,'AED')+'</td></tr></table>'
-     +(Math.abs(gap)<0.005?'<div class="flag okf">Your book and the app agree on the opening.</div>':'<div class="flag warn">Your book and the app differ by '+money2(Math.abs(gap),'AED')+' at the opening. This gap comes from earlier days, not today. If today\'s closing in your book matches '+esc(oiPlain(bc))+', today\'s entries are right.</div>');
-  }else if(sugg!=null)h+='<div class="mute" style="margin-top:6px">Suggested from your book figure of '+esc(fd(prev))+' plus the movements since then.</div>';
-  return h+'</div>'
+   +'<tr class="opn"><td colspan="4"><b>Opening '+esc(fd(d))+'</b></td><td class="n"><b>'+(op==null?'<span class="mute">type below</span>':signed(op,'AED'))+'</b></td></tr>';
+  var run=op;on.forEach(function(r,i){if(run!=null)run=r2(run+r.d);h+='<tr class="'+rowCls(r.date,i)+'"><td class="dd">'+(i+1)+'</td><td class="nr"><b>'+esc(r.acct)+'</b> '+esc(r.narr||'')+' <button class="lnk" data-act="cbk" data-v="'+esc(r.acct)+'|0">don\'t count</button></td><td class="n oo">'+(r.d<0?money2(-r.d,'AED'):'')+'</td><td class="n ii">'+(r.d>0?money2(r.d,'AED'):'')+'</td><td class="n">'+(run==null?'':signed(run,'AED'))+'</td></tr>'});
+  if(!on.length)h+='<tr><td colspan="5" class="mute">No Crown cash on this day.</td></tr>';
+  h+='<tr class="cls"><td colspan="2">Closing</td><td class="n oo"></td><td class="n ii"></td><td class="n">'+(op==null?'':signed(r2(op+m),'AED'))+'</td></tr></table></div></div>'
+   +'<div class="mute" style="margin-top:4px">Day\'s movement: '+(m<0?'OUT ':'IN ')+money2(Math.abs(m),'AED')+'</div>';
+  if(off.length){h+='<details style="margin-top:6px"><summary class="mute">Not counted: '+off.length+' cash entr'+(off.length===1?'y':'ies')+' of others\' money (Aman, agents…)</summary><table class="sheet">';
+    off.forEach(function(r){h+='<tr><td><b>'+esc(r.acct)+'</b> '+esc(r.narr||'')+' <button class="lnk" data-act="cbk" data-v="'+esc(r.acct)+'|1">count it</button></td><td class="n '+(r.d<0?'oo':'ii')+'">'+(r.d<0?'OUT ':'IN ')+money2(Math.abs(r.d),'AED')+'</td></tr>'});h+='</table></details>'}
+  h+='<div class="rv" style="margin-top:8px"><b>Start from your book</b><div class="mute">Type the Crown balance your book shows at the <b>start</b> of '+esc(fd(d))+' (minus = OUT). The app runs the balance forward and back from it, so you can check every page. It does not change any account.</div>'
+   +'<div class="crow" style="grid-template-columns:1fr auto"><input type="number" inputmode="decimal" step="any" id="ownBook" value="'+(A&&A.date===d?A.open:'')+'" placeholder="Book opening, e.g. -207.82"><button class="btn sm" data-act="ownchk" data-v="'+d+'">Save</button></div>'
+   +(A?'<div class="mute" style="margin-top:4px">Started from your book: '+esc(fd(A.date))+' opening '+signed(A.open,'AED')+'.</div>':'')+'</div>';
+  return h
 }
 function crownOwnCard(){
   var L=crownOwnLedger(),c=crownOwn(),hold=0,owe=0;c.list.forEach(function(x){if(x[1]>0)hold+=x[1];else owe+=-x[1]});
@@ -1645,7 +1654,7 @@ function renderLedger(){
    +boxHtml('Aman AED',oiTxt(amB,'AED'),'tap for statement','openacct','AMAN',tone(amB))
    +boxHtml('AZ (Aman INR)',oiTxt(azB,'INR'),'tap for statement','openacct','AZ',tone(azB))
    +'</div>';
-  if(V.fold.lgOwn){V.ownDay=V.ownDay||todayDubai();h+=card('lgOwnDay','Crown\'s own · day by day · '+esc(fd(V.ownDay)),crownDayHtml(V.ownDay),true)+card('lgOwn','Crown\'s own AED ledger',crownOwnCard(),true)}
+  if(V.fold.lgOwn){V.ownDay=V.ownDay||todayDubai();h+=card('lgOwnDay','Crown\'s book · cash day · '+esc(fd(V.ownDay)),crownDayHtml(V.ownDay),true)+card('lgOwn','Crown\'s own AED ledger',crownOwnCard(),true)}
   h+=card('lgFind','Account statement','<div class="fld"><input type="text" class="acin" id="stAcct" data-cur="" autocomplete="off" autocapitalize="characters" placeholder="Search an account code" value="'+esc(V.stmt.acct)+'"><div class="chips sugg"></div></div>',true);
   var code=findAcct(S,V.stmt.acct);
   if(code){
@@ -2463,7 +2472,8 @@ document.addEventListener('click',function(e){
   if(a==='eddel'){edDelete();return}
   if(a==='openacct'){V.stmt.acct=v;var ac=S.accounts[v];V.stmt.cur=ac.cur[0];V.fold.lgStmt=true;setTab('ledger');var sc=document.querySelector('[data-fold=lgStmt]');if(sc&&sc.scrollIntoView)sc.scrollIntoView();return}
   if(a==='ownday'){V.ownDay=addDaysU(V.ownDay||todayDubai(),+v);render(true);return}
-  if(a==='ownchk'){var bv=$('ownBook').value.trim();S.ownChk=S.ownChk||{};if(bv==='')delete S.ownChk[v];else{var nb=+bv;if(isNaN(nb)){toast('Type a number');return}S.ownChk[v]={open:r2(nb),at:Date.now()}}save();toast('Saved');render(true);return}
+  if(a==='ownchk'){var bv=$('ownBook').value.trim();if(bv===''){delete S.cbAnchor}else{var nb=+bv;if(isNaN(nb)){toast('Type a number');return}S.cbAnchor={date:v,open:r2(nb),at:Date.now()}}save();toast('Saved');render(true);return}
+  if(a==='cbk'){var pr=v.split('|'),ac=S.accounts[pr[0]];if(!ac)return;ac.cbk=pr[1]==='1';S.rev=(S.rev||0)+1;save();toast(pr[0]+(ac.cbk?' now counts':' no longer counts')+' in Crown\'s book');render(true);return}
   if(a==='crownown'){V.fold.lgOwn=!V.fold.lgOwn;render(true);var oc=document.querySelector('[data-fold=lgOwn]');if(oc&&oc.scrollIntoView)oc.scrollIntoView({behavior:'smooth',block:'start'});return}
   if(a==='ownmore'){V.ownCap=(V.ownCap||150)+300;render(true);return}
   if(a==='dtfold'){V.fold.lgDT=true;render(true);var dc=document.querySelector('[data-fold=lgDT]');if(dc&&dc.scrollIntoView)dc.scrollIntoView();return}
