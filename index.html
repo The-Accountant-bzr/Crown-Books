@@ -832,7 +832,7 @@ function profitLines(S){
   f.matches.forEach(function(m){
     var rate=null,aed=null,note='';
     if(m.cur==='AED'){var r=avgSaleRate(S,m.grp,'AED');if(r){rate=r;aed=r2(m.profitINR/r)}}
-    else{var d=dayRate(S,m.date);if(m.bad)note='needs an AED rate to value the DT bought or sold in AED';else if(d){rate=d.rate;aed=r2(m.profitINR/d.rate)}else note='needs an AED rate for '+fd(m.date)}
+    else{var nr=nearRate(S,m.date),d=nr&&nr.r;if(m.bad)note='needs an AED rate to value the DT bought or sold in AED';else if(d){rate=d.rate;aed=r2(m.profitINR/d.rate);if(nr.from!==m.date)note='rate of '+fd(nr.from)}else note='needs an AED rate for '+fd(m.date)}
     out.push({date:m.date,kind:'fifo',cur:m.cur,aed:aed,inr:m.profitINR,rate:rate,note:note,qty:m.qty,saleRate:m.saleRate,costRate:m.costRate,costDate:m.costDate,costName:m.costName,name:m.name,grp:m.grp})
   });
   var CA=commAcct(S),cd={};
@@ -908,7 +908,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-26.12';
+var APP_VERSION='2026-12-26.13';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1992,7 +1992,7 @@ function renderDay(){
    +prow('Deals profit',sg(sd.deal),sg(sm.deal))+prow('DT profit',sg(sd.dt),sg(sm.dt))+prow('Commission (AED)',sg(sd.comm),sg(sm.comm))
    +prow('Less expenses',sd.exp?'−'+money2(sd.exp,'AED'):'0.00',sm.exp?'−'+money2(sm.exp,'AED'):'0.00')
    +prow('Net profit (AED)','<span class="'+(sd.net<0?'oo':'ii')+'">'+sg(sd.net)+'</span>','<span class="'+(sm.net<0?'oo':'ii')+'">'+sg(sm.net)+'</span>','tot')+'</table>'
-   +'<div class="mute" style="margin-top:6px">All in AED. Deals profit = division groups and AED sold to Aman. DT profit = USDT deals at the day\'s AED rate. Commission = the day\'s INR commission ÷ that day\'s average AED rate, or the nearest day\'s. Profit goes to the reserve account at month end.</div>';
+   +'<div class="mute" style="margin-top:6px">All in AED. Deals profit = division groups and AED sold to Aman. DT profit = USDT deals at the day\'s average AED rate, or the nearest day\'s. Commission = the day\'s INR commission ÷ that day\'s average AED rate, or the nearest day\'s. Profit goes to the reserve account at month end.</div>';
   if(sm.pendInr)ph+='<div class="flag warn">INR '+money2(sm.pendInr,'INR')+' of profit is waiting for an AED rate (see below).</div>';
   if(sd.commInr||sm.commInr)ph+='<div class="mute">Commission in INR: today '+money2(sd.commInr,'INR')+' · this month '+money2(sm.commInr,'INR')+'. Each day is divided by that day\'s average AED rate (no AED deal that day: yesterday\'s, else tomorrow\'s) and counted in AED above.</div>';
   if(sm.expInr)ph+='<div class="mute">Expenses in INR this month: '+money2(sm.expInr,'INR')+' (not converted).</div>';
@@ -2458,7 +2458,7 @@ document.addEventListener('click',function(e){
   if(a==='drforget'){drSave({});DTOK=null;toast('Google Drive disconnected. Files already in Drive stay there.');render(true);return}
   if(a==='setrate'){
     var rv=+($('dr_'+v).value||0);if(!(rv>0)){toast('Type a rate');return}
-    modal('<h3>Use AED rate '+r4(rv)+' for '+esc(fd(v))+'?</h3><div class="mute">It turns the DT profit and the commission of that day into AED.</div>','Confirm',function(){S.dayRate[v]=rv;save();toast('Saved');render(true)});return
+    modal('<h3>Use AED rate '+r4(rv)+' for '+esc(fd(v))+'?</h3><div class="mute">It turns the DT profit and the commission of that day into AED. Days near it with no AED deal also use it.</div>','Confirm',function(){S.dayRate[v]=rv;save();toast('Saved');render(true)});return
   }
 });
 function perLabel(rg){return(rg[0]?fd(rg[0]):'start')+' to '+(rg[1]?fd(rg[1]):fd(todayDubai()))}
