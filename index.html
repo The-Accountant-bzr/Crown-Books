@@ -817,6 +817,10 @@ function anyAedRate(S,date){
 function avgSaleRate(S,grp,cur){
   var s=IX(S).sr[grp+'|'+cur];return s&&s.q>0?s.v/s.q:null
 }
+/* the day's average AED rate; with no AED deal that day, the nearest day that has one: yesterday first, then tomorrow, then further out (up to 7 days) */
+function nearRate(S,date){var d=dayRate(S,date);if(d)return{r:d,from:date};
+  for(var k=1;k<=7;k++){var b=addDays(date,-k),f=addDays(date,k),x=dayRate(S,b);if(x)return{r:x,from:b};x=dayRate(S,f);if(x)return{r:x,from:f}}return null}
+function addDays(d,n){var t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)}
 function dayRate(S,date){
   var d=IX(S).rd[date],a=d?d.a:0,v=d?d.v:0;
   if(a>0)return{rate:v/a,auto:true};
@@ -833,8 +837,8 @@ function profitLines(S){
   });
   var CA=commAcct(S),cd={};
   if(CA)S.post.forEach(function(p){if(p.acct!==CA||p.cur!=='INR')return;var bk=blockById(S,p.grp);if(bk&&bk.type==='monthclose')return;cd[p.date]=(cd[p.date]||0)+(p.dir==='in'?p.amt:-p.amt)});
-  Object.keys(cd).forEach(function(dt){var v=r2(cd[dt]);if(Math.abs(v)<0.005)return;var d=dayRate(S,dt);
-    out.push({date:dt,kind:'comm',cur:'INR',aed:d?r2(v/d.rate):null,inr:v,rate:d?d.rate:null,text:'Commission ₹'+money(v,'INR')+(d?' ÷ '+(Math.round(d.rate*10000)/10000):''),note:d?'':'needs an AED rate for '+fd(dt)})});
+  Object.keys(cd).forEach(function(dt){var v=r2(cd[dt]);if(Math.abs(v)<0.005)return;var nr=nearRate(S,dt),d=nr&&nr.r;
+    out.push({date:dt,kind:'comm',cur:'INR',aed:d?r2(v/d.rate):null,inr:v,rate:d?d.rate:null,text:'Commission ₹'+money(v,'INR')+(d?' ÷ '+(Math.round(d.rate*10000)/10000)+(nr.from!==dt?' (rate of '+fd(nr.from)+')':''):''),note:d?'':'needs an AED rate for '+fd(dt)})});
   out.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});
   return{lines:out,fifo:f}
 }
@@ -904,7 +908,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-26.11';
+var APP_VERSION='2026-12-26.12';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1988,9 +1992,9 @@ function renderDay(){
    +prow('Deals profit',sg(sd.deal),sg(sm.deal))+prow('DT profit',sg(sd.dt),sg(sm.dt))+prow('Commission (AED)',sg(sd.comm),sg(sm.comm))
    +prow('Less expenses',sd.exp?'−'+money2(sd.exp,'AED'):'0.00',sm.exp?'−'+money2(sm.exp,'AED'):'0.00')
    +prow('Net profit (AED)','<span class="'+(sd.net<0?'oo':'ii')+'">'+sg(sd.net)+'</span>','<span class="'+(sm.net<0?'oo':'ii')+'">'+sg(sm.net)+'</span>','tot')+'</table>'
-   +'<div class="mute" style="margin-top:6px">All in AED. Deals profit = division groups and AED sold to Aman. DT profit = USDT deals at the day\'s AED rate. Commission = the day\'s INR commission ÷ that day\'s AED rate. Profit goes to the reserve account at month end.</div>';
+   +'<div class="mute" style="margin-top:6px">All in AED. Deals profit = division groups and AED sold to Aman. DT profit = USDT deals at the day\'s AED rate. Commission = the day\'s INR commission ÷ that day\'s average AED rate, or the nearest day\'s. Profit goes to the reserve account at month end.</div>';
   if(sm.pendInr)ph+='<div class="flag warn">INR '+money2(sm.pendInr,'INR')+' of profit is waiting for an AED rate (see below).</div>';
-  if(sd.commInr||sm.commInr)ph+='<div class="mute">Commission in INR: today '+money2(sd.commInr,'INR')+' · this month '+money2(sm.commInr,'INR')+'. Each day is divided by that day\'s AED rate and counted in AED above.</div>';
+  if(sd.commInr||sm.commInr)ph+='<div class="mute">Commission in INR: today '+money2(sd.commInr,'INR')+' · this month '+money2(sm.commInr,'INR')+'. Each day is divided by that day\'s average AED rate (no AED deal that day: yesterday\'s, else tomorrow\'s) and counted in AED above.</div>';
   if(sm.expInr)ph+='<div class="mute">Expenses in INR this month: '+money2(sm.expInr,'INR')+' (not converted).</div>';
   var pl=profitLines(S).lines.filter(function(x){return x.date.slice(0,7)===ym});
   var need={};pl.forEach(function(x){if(x.aed==null&&(x.cur==='DT'||x.kind==='comm'))need[x.date]=1});
