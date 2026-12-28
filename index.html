@@ -909,7 +909,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-28.2';
+var APP_VERSION='2026-12-28.3';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1619,17 +1619,22 @@ function crownDayHtml(d){
    +(A?'<div class="mute" style="margin-top:4px">Started from your book: '+esc(fd(A.date))+' opening '+signed(A.open,'AED')+'.</div>':'')+'</div>';
   return h
 }
+/* Crown's own AED, from the AED cash book only (cash day), like the bookkeeper's Crown book */
+function crownCashLedger(){var R=cbRows().filter(function(r){return r.on}),A=S.cbAnchor||null,open=0;
+  if(A){open=A.open;R.forEach(function(r){if(r.date<A.date)open-=r.d});open=r2(open)}
+  var b=open,rows=R.map(function(r){b=r2(b+r.d);return{date:r.date,d:r2(r.d),narr:r.acct+(r.narr?' · '+r.narr:''),bal:b}});
+  return{open:open,rows:rows,close:b,anchor:A}}
 function crownOwnCard(){
-  var L=crownOwnLedger(),c=crownOwn(),hold=0,owe=0;c.list.forEach(function(x){if(x[1]>0)hold+=x[1];else owe+=-x[1]});
+  var L=crownCashLedger(),c=crownOwn(),hold=0,owe=0;c.list.forEach(function(x){if(x[1]>0)hold+=x[1];else owe+=-x[1]});
   var cap=V.ownCap||150,hid=Math.max(0,L.rows.length-cap),shown=L.rows.slice(hid),tO=L.open<0?-L.open:0,tI=L.open>0?L.open:0;L.rows.forEach(function(r){if(r.d<0)tO+=-r.d;else tI+=r.d});
-  var h='<div class="mute">Every entry that changed Crown\'s own money, from the opening balance. Entries where only someone else\'s money passed through (an agent paying in and taking out) do not show, because they leave Crown\'s own money the same.</div>'
+  var h='<div class="mute">Only from the AED cash book: cash that really came in or went out for Crown, on the day it moved. Deals do not post here. Cash of Aman, agents and others whose money only passes through is not counted (see the cash-day card to change an account).</div>'
    +'<div class="pic"><div class="scroll"><table class="sheet stmt"><tr><th>Date</th><th>Details</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr>'
-   +'<tr class="opn"><td colspan="4"><b>Opening</b> <span class="mute">'+esc(openAsOf())+'</span></td><td class="n"><b>'+signed(L.open,'AED')+'</b></td></tr>';
+   +'<tr class="opn"><td colspan="4"><b>Opening</b> <span class="mute">'+(L.anchor?'worked back from your book opening of '+esc(fd(L.anchor.date)):'not set: type your book opening in the cash-day card above')+'</span></td><td class="n"><b>'+signed(L.open,'AED')+'</b></td></tr>';
   if(hid)h+='<tr class="opn"><td colspan="4"><button class="btn sec sm" data-act="ownmore">Show '+Math.min(hid,300)+' earlier ('+hid+' hidden)</button></td><td class="n"><b>'+signed(L.rows[hid-1].bal,'AED')+'</b></td></tr>';
   shown.forEach(function(r,i){h+='<tr class="'+rowCls(r.date,i)+'"><td class="dd">'+esc(fds(r.date))+'</td><td class="nr">'+esc(r.narr)+'</td><td class="n oo">'+(r.d<0?money2(-r.d,'AED'):'')+'</td><td class="n ii">'+(r.d>0?money2(r.d,'AED'):'')+'</td><td class="n">'+signed(r.bal,'AED')+'</td></tr>'});
   if(!L.rows.length)h+='<tr><td colspan="5" class="mute">No entries yet.</td></tr>';
   h+='<tr class="cls"><td colspan="2">Closing</td><td class="n oo">'+(tO?money2(r2(tO),'AED'):'')+'</td><td class="n ii">'+(tI?money2(r2(tI),'AED'):'')+'</td><td class="n">'+signed(L.close,'AED')+'</td></tr></table></div>'
-   +'<div class="note">OUT = Crown paid out (expense, stock bought, money given). IN = Crown received (profit, stock sold, money taken in). Minus balance = Crown has used more than its own money.</div></div>'
+   +'<div class="note">OUT = cash Crown paid out (expense, money given). IN = cash Crown received (customers paying for deals, commission). Minus balance = Crown has used more than its own money.</div></div>'
    +'<div class="flag '+(L.close<0?'bad':'okf')+' big"><b>Crown\'s own AED: '+esc(oiPlain(L.close))+'</b></div>'
    +'<table class="sheet" style="margin-top:10px"><tr class="tot"><td>Cash in the drawer now <span class="mute">(AED cash book)</span></td><td class="n">'+money2(c.cash,'AED')+'</td></tr></table>'
    +'<div class="mute">Part of this cash may belong to others. See the Trial balance for who keeps what with Crown.</div>';
@@ -1649,7 +1654,7 @@ function renderLedger(){
   var aedP=stockPos(S,'AED'),dtP=stockPos(S,'DT'),amB=bal(S,'AMAN','AED'),azB=bal(S,'AZ','INR');
   function stk(n,c){return Math.abs(n)<0.005?nilTxt():'<span class="'+(n<0?'oo':'ii')+'">'+money(n,c)+'</span>'}
   var h='<div class="boxes">'
-   +(function(){var co=crownOwn();return boxHtml('Crown\'s own AED',oiTxt(co.own,'AED'),'drawer cash: '+money2(co.cash,'AED'),'crownown','',tone(co.own))})()
+   +(function(){var co=crownOwn(),cl=crownCashLedger().close;return boxHtml('Crown\'s own AED',oiTxt(cl,'AED'),'drawer cash: '+money2(co.cash,'AED'),'crownown','',tone(cl))})()
    +boxHtml('DT stock',oiTxt(-dtP,'DT'),dtP<-0.005?'wallet below zero: check':'kept in the wallet','dtfold','',tone(-dtP))
    +boxHtml('Aman AED',oiTxt(amB,'AED'),'tap for statement','openacct','AMAN',tone(amB))
    +boxHtml('AZ (Aman INR)',oiTxt(azB,'INR'),'tap for statement','openacct','AZ',tone(azB))
