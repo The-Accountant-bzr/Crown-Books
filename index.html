@@ -909,7 +909,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-28.3';
+var APP_VERSION='2026-12-28.4';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1589,12 +1589,12 @@ function crownOwnLedger(){
   return{open:r2(open),rows:rows,close:run}
 }
 /* Crown's book, cash day: only AED cash book entries that are Crown's own money.
-   Counted by default: expense and commission accounts, CROWN, RTL, and anyone who is a customer in a bank (division) deal.
+   Counted by default: expense and commission accounts, CROWN, RTL, and anyone settled in AED on a deal line (bank deals, DT deals).
    Not counted: Aman, agents and anyone whose cash only passes through. The bookkeeper can switch any account on or off. */
 function cbCounts(code){var a=S.accounts[code];if(!a)return false;if(a.cbk!=null)return !!a.cbk;
   if(a.type==='expense'||a.type==='commission'||code==='CROWN'||code==='RTL')return true;
   if(a.type==='partner')return false;
-  var ix=IX(S);if(!ix.__cbdiv){var m={};S.post.forEach(function(p){if(p.cur!=='AED')return;var bk=blockById(S,p.grp);if(bk&&bk.type==='div')m[p.acct]=1});Object.defineProperty(ix,'__cbdiv',{value:m,enumerable:false})}
+  var ix=IX(S);if(!ix.__cbdiv){var m={};S.post.forEach(function(p){if(p.cur!=='AED')return;var bk=blockById(S,p.grp);if(bk&&(bk.type==='div'||bk.type==='mul'||bk.type==='aman'))m[p.acct]=1});Object.defineProperty(ix,'__cbdiv',{value:m,enumerable:false})}
   return !!ix.__cbdiv[code]}
 function cbRows(){var out=[];S.post.forEach(function(p){if(p.cur!=='AED')return;var bk=blockById(S,p.grp);if(!bk||bk.type!=='aedcash')return;out.push({date:p.date,acct:p.acct,d:p.dir==='in'?p.amt:-p.amt,narr:p.narr,id:p.id,on:cbCounts(p.acct)})});
   out.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:a.id-b.id});return out}
