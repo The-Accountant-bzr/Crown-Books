@@ -909,7 +909,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-28.1';
+var APP_VERSION='2026-12-28.2';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1631,14 +1631,8 @@ function crownOwnCard(){
   h+='<tr class="cls"><td colspan="2">Closing</td><td class="n oo">'+(tO?money2(r2(tO),'AED'):'')+'</td><td class="n ii">'+(tI?money2(r2(tI),'AED'):'')+'</td><td class="n">'+signed(L.close,'AED')+'</td></tr></table></div>'
    +'<div class="note">OUT = Crown paid out (expense, stock bought, money given). IN = Crown received (profit, stock sold, money taken in). Minus balance = Crown has used more than its own money.</div></div>'
    +'<div class="flag '+(L.close<0?'bad':'okf')+' big"><b>Crown\'s own AED: '+esc(oiPlain(L.close))+'</b></div>'
-   +(function(){var free=r2(c.cash-hold),hl=c.list.filter(function(x){return x[1]>0}).sort(function(a,b){return b[1]-a[1]});
-     var t='<div style="margin-top:10px"><b>Crown\'s cash in the drawer, free to sell</b></div><table class="sheet" style="margin-top:4px"><tr><td>Cash in the drawer <span class="mute">(AED cash book)</span></td><td class="n">'+money2(c.cash,'AED')+'</td></tr>'
-      +'<tr><td>− Money in the drawer that belongs to others <span class="mute">('+hl.length+' accounts)</span></td><td class="n oo">−'+money2(r2(hold),'AED')+'</td></tr>'
-      +'<tr class="tot"><td>= Crown\'s own cash, free to sell</td><td class="n">'+(free<0?'<span class="oo">'+money2(free,'AED')+'</span>':money2(free,'AED'))+'</td></tr></table>';
-     if(hl.length){t+='<details style="margin-top:4px"><summary class="mute">Whose money is in the drawer</summary><table class="sheet">';hl.forEach(function(x){t+='<tr><td>'+esc(x[0])+'</td><td class="n">'+money2(x[1],'AED')+'</td></tr>'});t+='</table></details>'}
-     t+='<div class="mute">Crown can only sell its own part of the drawer. Money customers still owe Crown ('+money2(r2(owe),'AED')+') is not in the drawer yet, so it is not counted here.</div>';
-     if(free<0)t+='<div class="flag bad">Minus means the drawer holds less than Crown owes to others: Crown has already used some of their money.</div>';
-     return t})();
+   +'<table class="sheet" style="margin-top:10px"><tr class="tot"><td>Cash in the drawer now <span class="mute">(AED cash book)</span></td><td class="n">'+money2(c.cash,'AED')+'</td></tr></table>'
+   +'<div class="mute">Part of this cash may belong to others. See the Trial balance for who keeps what with Crown.</div>';
   return h
 }
 function addDaysU(d,n){var t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)}
@@ -1655,7 +1649,7 @@ function renderLedger(){
   var aedP=stockPos(S,'AED'),dtP=stockPos(S,'DT'),amB=bal(S,'AMAN','AED'),azB=bal(S,'AZ','INR');
   function stk(n,c){return Math.abs(n)<0.005?nilTxt():'<span class="'+(n<0?'oo':'ii')+'">'+money(n,c)+'</span>'}
   var h='<div class="boxes">'
-   +(function(){var co=crownOwn(),due=0;co.list.forEach(function(x){if(x[1]<0)due+=-x[1]});var cs=r2(co.own-due);return boxHtml('Crown\'s own AED',oiTxt(co.own,'AED'),'cash to sell: '+(Math.abs(cs)<0.005?'NIL':(cs<0?'OUT ':'')+money2(Math.abs(cs),'AED')),'crownown','',tone(co.own))})()
+   +(function(){var co=crownOwn();return boxHtml('Crown\'s own AED',oiTxt(co.own,'AED'),'drawer cash: '+money2(co.cash,'AED'),'crownown','',tone(co.own))})()
    +boxHtml('DT stock',oiTxt(-dtP,'DT'),dtP<-0.005?'wallet below zero: check':'kept in the wallet','dtfold','',tone(-dtP))
    +boxHtml('Aman AED',oiTxt(amB,'AED'),'tap for statement','openacct','AMAN',tone(amB))
    +boxHtml('AZ (Aman INR)',oiTxt(azB,'INR'),'tap for statement','openacct','AZ',tone(azB))
