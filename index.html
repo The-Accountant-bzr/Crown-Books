@@ -909,7 +909,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-28.5';
+var APP_VERSION='2026-12-29.1';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1590,12 +1590,14 @@ function crownOwnLedger(){
 }
 /* Crown's book, cash day: only AED cash book entries that are Crown's own money.
    Cash counted by default: expense and commission accounts, CROWN, RTL, and anyone on an AED deal line.
-   For agents who keep money with Crown (switched by the bookkeeper), their AED deal lines are counted instead of their cash.
+   Agents who keep money with Crown (AED balance IN of 50 or more, like PRVN) count by their AED deal lines instead of their cash. The bookkeeper can switch any account.
    Not counted: Aman, agents and anyone whose cash only passes through. The bookkeeper can switch any account on or off. */
 function cbCounts(code){var a=S.accounts[code];if(!a)return false;if(a.cbk!=null)return !!a.cbk;
   if(a.type==='expense'||a.type==='commission'||code==='CROWN'||code==='RTL')return true;
   if(a.type==='partner')return false;
-  var ix=IX(S);if(!ix.__cbdiv){var m={},cs={};S.post.forEach(function(p){if(p.cur!=='AED')return;var bk=blockById(S,p.grp);if(!bk)return;if(bk.type==='aedcash')cs[p.acct]=1;else if(bk.type==='div'||bk.type==='mul'||bk.type==='aman')m[p.acct]=1});Object.defineProperty(ix,'__cbdiv',{value:m,enumerable:false})}
+  /* an agent who keeps money with Crown (AED balance IN of 50 or more): its cash only moves its own money, so its deal lines count instead */
+  if(bal(S,code,'AED')>=50)return false;
+  var ix=IX(S);if(!ix.__cbdiv){var m={},cs={};S.post.forEach(function(p){if(p.cur!=='AED')return;var bk=blockById(S,p.grp);if(!bk)return;if(bk.type==='aedcash')cs[p.acct]=1;else if(bk.type==='div'||bk.type==='mul'||bk.type==='aman')m[p.acct]=1});Object.defineProperty(ix,'__cbdiv',{value:m,enumerable:false});Object.defineProperty(ix,'__cbcs',{value:cs,enumerable:false})}
   return !!ix.__cbdiv[code]}
 function cbRows(){var out=[],skip={RESERVE:1,AZ:1,CROWN:1};S.post.forEach(function(p){if(p.cur!=='AED')return;var bk=blockById(S,p.grp);if(!bk)return;var on=cbCounts(p.acct);
     if(bk.type==='aedcash'){out.push({date:p.date,acct:p.acct,d:p.dir==='in'?p.amt:-p.amt,narr:p.narr,id:p.id,on:on,src:'cash'});return}
