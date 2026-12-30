@@ -909,7 +909,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-29.1';
+var APP_VERSION='2026-12-30.1';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -2141,10 +2141,13 @@ function editAcct(code){
   var h='<h3>'+esc(code)+'</h3>'+(fixed?'':'<label class="l">Account code</label><input type="text" id="eaCode" value="'+esc(code)+'" autocapitalize="characters"><div class="mute">Changing it moves every entry to the new code. The old code is kept as another name, so old messages still match.</div>')+'<label class="l">Other names (comma separated)</label><input type="text" id="eaAl" value="'+esc((a.aliases||[]).join(', '))+'">';
   a.cur.forEach(function(c){h+=V.unlock?'<label class="l">Opening '+c+' (+ we owe them, − they owe us)</label><input type="number" inputmode="decimal" step="any" id="eaO'+c+'" value="'+((a.open&&a.open[c])||0)+'">':'<div class="lockrow"><span>Opening '+c+' (locked)</span><b>'+money2((a.open&&a.open[c])||0,c)+'</b></div>'});
   if(!fixed&&a.type!=='commission')h+='<label class="l">Type</label><select id="eaType">'+[['customer','Customer (AED and INR)'],['agent','Agent (AED only)'],['expense','Expense (counts against profit)']].map(function(o){return'<option value="'+o[0]+'"'+(a.type===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>';
+  if(!fixed&&a.type!=='expense'&&a.type!=='commission'&&code!=='RTL'){var cbv=a.cbk==null?'':a.cbk?'cash':'deal',auto=(function(){var k=a.cbk;delete a.cbk;var x=cbCounts(code);if(k!=null)a.cbk=k;return x?'its cash':'its deal lines'})();
+    h+='<label class="l">In Crown\'s book, count</label><select id="eaCbk">'+[['','Automatic (now: '+auto+')'],['cash','Its cash (AED cash book) · customer'],['deal','Its AED deal lines · agent who keeps money with Crown']].map(function(o){return'<option value="'+o[0]+'"'+(cbv===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>'}
   if(!fixed)h+='<div style="height:12px"></div><button class="btn sec" style="color:var(--bad)" data-act="delacct" data-v="'+esc(code)+'">Delete this account</button>';
   modal(h,'Save',function(){
     var al=$('eaAl').value.split(',').map(normCode).filter(Boolean),bad='';
     al.forEach(function(x){var f=findAcct(S,x);if(f&&f!==code)bad=x});
+    if($('eaCbk')){var cv=$('eaCbk').value;if(cv==='')delete a.cbk;else a.cbk=cv==='cash';S.rev=(S.rev||0)+1}
     var rr0=0,nc=$('eaCode')?normCode($('eaCode').value):code;
     if(!nc){toast('Type a code');return false}
     al=al.filter(function(x){return normKey(x)!==normKey(nc)});bad='';al.forEach(function(x){var f=findAcct(S,x);if(f&&f!==code)bad=x});
