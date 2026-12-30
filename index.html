@@ -47,6 +47,7 @@ label.l{font-size:11px;color:var(--mute);display:block;margin:8px 0 2px}
 .btn.sec{box-shadow:none;background:var(--bg);color:var(--ink);border:0;font-weight:500;font-size:15px;padding:10px}
 .btn.danger{background:var(--bad)}
 .btn.sm{width:auto;padding:8px 12px;font-size:14px}
+.tapr{cursor:pointer}.tapr:active td{background:rgba(31,79,216,.08)}
 .lnk{background:none;border:0;padding:0 2px;color:var(--mute,#6b7280);font-size:.8em;text-decoration:underline;cursor:pointer}
 .ibox{border:1px solid var(--line,#e2e5ea);border-left:4px solid var(--in);border-radius:12px;padding:8px 10px 10px;margin:10px 0 0}
 .ibox.out{border-left-color:var(--out)}
@@ -909,7 +910,7 @@ function importJSON(t){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-30.1';
+var APP_VERSION='2026-12-30.2';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -2095,7 +2096,7 @@ function renderSettings(){
    +(V.unlock?'<div class="two"><div><label class="l">Opening AED</label><input type="number" inputmode="decimal" step="any" id="naOA"></div><div><label class="l">Opening INR</label><input type="number" inputmode="decimal" step="any" id="naOI"></div></div>':'<div class="mute" style="margin-top:6px">A new account starts at zero. Opening balances of accounts are set only after unlocking above.</div>')
 
    +'<div style="height:8px"></div><button class="btn" data-act="addacct">Add account</button></details>'
-   +'<div style="height:6px"></div><table class="sheet">'+Object.keys(S.accounts).sort().map(function(k){var a=S.accounts[k];return'<tr><td><b>'+esc(k)+'</b>'+(a.aliases&&a.aliases.length?'<div class="mute">also '+esc(a.aliases.join(', '))+'</div>':'')+'</td><td class="mute">'+esc(a.type)+(a.rtl?' · RTL':'')+'<br>'+a.cur.join(' + ')+'</td><td class="act"><button data-act="editacct" data-v="'+esc(k)+'">Edit</button></td></tr>'}).join('')+'</table>',false);
+   +'<div style="height:6px"></div><input type="search" id="acQ" placeholder="Find an account (type a few letters)"><div class="mute" style="margin:4px 0">Tap a name to open it.</div><table class="sheet" id="acTbl">'+Object.keys(S.accounts).sort().map(function(k){var a=S.accounts[k];return'<tr class="tapr" data-act="editacct" data-v="'+esc(k)+'" data-k="'+esc((k+' '+(a.aliases||[]).join(' ')).toLowerCase())+'"><td><b>'+esc(k)+'</b>'+(a.aliases&&a.aliases.length?'<div class="mute">also '+esc(a.aliases.join(', '))+'</div>':'')+'</td><td class="mute">'+esc(a.type)+(a.rtl?' · RTL':'')+'<br>'+a.cur.join(' + ')+'</td><td class="act"><button data-act="editacct" data-v="'+esc(k)+'">Edit</button></td></tr>'}).join('')+'</table>',false);
   h+=card('stPlaces','Where cash is: place names','<div class="mute">The boxes shown in "Where cash is" on the AED cash tab. Separate names with commas.</div><input type="text" id="plNames" value="'+esc(S.places.join(', '))+'"><div style="height:8px"></div><button class="btn sec" data-act="saveplaces">Save names</button>',false);
   h+=card('stBak','Backup','<div class="mute">Last backup: '+(S.bak?esc(new Date(S.bak).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})):'never')+'</div><div class="mute" style="margin-top:4px">The backup is one small text file. To share data with Crown\'s bookkeeper: tap Save backup file, send it on WhatsApp as a <b>document</b>, and the other phone taps Restore. Restoring REPLACES everything on that phone. Keep the file private: it holds every balance.</div><div style="height:8px"></div><button class="btn" data-act="backup">Save backup file</button><div style="height:8px"></div><label class="btn sec" style="display:block;text-align:center">Restore from a backup file<input type="file" id="restoreFile" style="display:none"></label>',true);
   h+=card('stDrive','Google Drive backup',driveCard(),false);
@@ -2414,7 +2415,7 @@ function restoreText(txt){
 }
 /* ----- events ----- */
 document.addEventListener('mousedown',function(e){var c=e.target.closest?e.target.closest('.sugg .chip'):null;if(c)e.preventDefault()});
-document.addEventListener('input',function(e){var t=e.target;if(t.id==='fnd'){V.fndQ=t.value;V.fndN=15;var fr=$('fndRes');if(fr)fr.innerHTML=findHtml(t.value);return}if(t.classList&&t.classList.contains('acin'))suggest(t);if(t.hasAttribute&&(t.hasAttribute('data-wh')||t.id==='wh_on'||t.id==='wh_oa'))whereInput(t);if(t.id==='aedAcct')showBal('aedAcct','AED','aedBal');if(t.id==='inrOut')showBal('inrOut','INR','inrOutBal');if(t.id==='inrIn')showBal('inrIn','INR','inrInBal');if(t.id==='stAcct'){V.stmt.acct=t.value}});
+document.addEventListener('input',function(e){var t=e.target;if(t.id==='acQ'){var q=t.value.trim().toLowerCase();[].forEach.call(document.querySelectorAll('#acTbl tr'),function(r){r.style.display=!q||r.getAttribute('data-k').indexOf(q)>=0?'':'none'});return}if(t.id==='fnd'){V.fndQ=t.value;V.fndN=15;var fr=$('fndRes');if(fr)fr.innerHTML=findHtml(t.value);return}if(t.classList&&t.classList.contains('acin'))suggest(t);if(t.hasAttribute&&(t.hasAttribute('data-wh')||t.id==='wh_on'||t.id==='wh_oa'))whereInput(t);if(t.id==='aedAcct')showBal('aedAcct','AED','aedBal');if(t.id==='inrOut')showBal('inrOut','INR','inrOutBal');if(t.id==='inrIn')showBal('inrIn','INR','inrInBal');if(t.id==='stAcct'){V.stmt.acct=t.value}});
 document.addEventListener('change',function(e){
   var t=e.target;
   if(t.id==='restoreFile'&&t.files&&t.files[0]){restoreFile(t.files[0]);t.value='';return}
