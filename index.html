@@ -353,7 +353,7 @@ function byDateId(a,b){return a.date<b.date?-1:a.date>b.date?1:a.id-b.id}
 
 /* ---------- reading the boss's message ---------- */
 var RO=1;
-var HDR=/^\s*[*_~]*\s*(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{2,4})\s*[*_~]*\s*(?:\(\s*(\d+)\s*\))?\s*(?:[-–]?\s*(?:transfer|trf|trz)\s*)?$/i;
+var HDR=/^\s*[*_~]*\s*(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{2,4})\s*[*_~]*\s*(?:\(\s*(\d+)\s*\))?\s*(?:[-–:]?\s*[a-z][a-z .&]{0,30})?$/i;
 var OPRE='([*×✖➗÷@]|(?<=[\\d\\s])[xX](?=\\s*[\\d.]))';
 var GEN=new RegExp('^(.*?)\\s*[-–:]?\\s*(?:([\\d][\\d,]*(?:\\.\\d+)?)\\s*)?'+OPRE+'\\s*([\\d][\\d,./]*)?\\s*(.*)$','i');
 function parseLine(raw){
@@ -755,6 +755,7 @@ function planMonthClose(S,m,today){
   var prevOpen=null;Object.keys(S.months||{}).length&&(function(){var ds={};S.post.forEach(function(p){if(p.date<from)ds[p.date.slice(0,7)]=1});Object.keys(ds).sort().forEach(function(k){if(!S.months[k]&&!prevOpen)prevOpen=k})})();
   if(prevOpen)P.errors.push({m:'Close '+prevOpen+' first. Months are closed in order.'});
   var ps=profitSummary(S,from,to);P.ps=ps;
+  if(ps.openNeed)P.errors.push({m:money(ps.openNeed,'DT')+' DT was sold from the opening DT, which has no cost yet. Type the cost of the opening DT in Settings → Opening balances first.'});
   if(ps.commPend)P.errors.push({m:'Commission ₹'+money(ps.commPend,'INR')+' has no AED rate yet. Type the day rate in the Profit summary first.'});
   var gross=r2(ps.deal+ps.dt+(ps.commOld||0)+(ps.commConv||0)),narr='Profit for '+fd(from).slice(3);
   function post(code,cur,dir,amt,n){if(Math.abs(amt)<0.005)return;P.posts.push({acct:code,cur:cur,dir:dir,amt:r2(Math.abs(amt)),narr:n,date:to,row:-1})}
@@ -790,8 +791,11 @@ function fifo(S){
   ['AED','DT'].forEach(function(cur){
     var ev=S.moves.filter(function(m){return m.cur===cur&&(m.layer||m.consume)}).sort(byDateId).map(function(m){if(!m.viaAed)return m;var x=m.xr||anyAedRate(S,m.date),o={};for(var k in m)o[k]=m[k];o.aedPrice=m.rate;o.rate=x>0?m.rate*x:NaN;return o});
     var q=[],w=[];
+    /* the opening DT in the wallet is the oldest stock, so it is sold first; its cost comes from Settings (opening DT cost) */
+    if(cur==='DT'){var carried=0;S.moves.forEach(function(m){if(m.grp===0&&m.cur==='DT'&&m.layer)carried+=m.qty});var oq=r2(((S.open&&S.open.DT)||0)-carried),orr=S.openRate&&S.openRate.DT>0?S.openRate.DT:NaN;
+      if(oq>TOL)q.push({id:-1,date:'0000-00-00',rate:orr,qty:oq,rem:oq,name:'opening DT',grp:0,opening:true})}
     function match(s,l,t){
-      res.matches.push({date:s.date>l.date?s.date:l.date,sid:s.id,grp:s.grp,name:s.name,cur:cur,qty:r2(t),saleRate:s.rate,costRate:l.rate,costDate:l.date,costName:l.name,profitINR:(isFinite(s.rate)&&isFinite(l.rate))?r2(t*(s.rate-l.rate)):0,bad:!(isFinite(s.rate)&&isFinite(l.rate))})
+      res.matches.push({date:s.date>l.date?s.date:l.date,sid:s.id,grp:s.grp,name:s.name,cur:cur,qty:r2(t),saleRate:s.rate,costRate:l.rate,costDate:l.date,costName:l.name,opening:!!l.opening,profitINR:(isFinite(s.rate)&&isFinite(l.rate))?r2(t*(s.rate-l.rate)):0,bad:!(isFinite(s.rate)&&isFinite(l.rate))})
     }
     ev.forEach(function(e){
       if(e.layer){
@@ -834,8 +838,8 @@ function profitLines(S){
   f.matches.forEach(function(m){
     var rate=null,aed=null,note='';
     if(m.cur==='AED'){var r=avgSaleRate(S,m.grp,'AED');if(r){rate=r;aed=r2(m.profitINR/r)}}
-    else{var nr=nearRate(S,m.date),d=nr&&nr.r;if(m.bad)note='needs an AED rate to value the DT bought or sold in AED';else if(d){rate=d.rate;aed=r2(m.profitINR/d.rate);if(nr.from!==m.date)note='rate of '+fd(nr.from)}else note='needs an AED rate for '+fd(m.date)}
-    out.push({date:m.date,kind:'fifo',cur:m.cur,aed:aed,inr:m.profitINR,rate:rate,note:note,qty:m.qty,saleRate:m.saleRate,costRate:m.costRate,costDate:m.costDate,costName:m.costName,name:m.name,grp:m.grp})
+    else{var nr=nearRate(S,m.date),d=nr&&nr.r;if(m.bad&&m.opening)note='needs the cost of the opening DT (Settings → Opening balances)';else if(m.bad)note='needs an AED rate to value the DT bought or sold in AED';else if(d){rate=d.rate;aed=r2(m.profitINR/d.rate);if(nr.from!==m.date)note='rate of '+fd(nr.from)}else note='needs an AED rate for '+fd(m.date)}
+    out.push({date:m.date,kind:'fifo',cur:m.cur,aed:aed,inr:m.profitINR,rate:rate,note:note,qty:m.qty,saleRate:m.saleRate,costRate:m.costRate,costDate:m.costDate,costName:m.costName,name:m.name,grp:m.grp,openNeed:!!(m.bad&&m.opening)})
   });
   var CA=commAcct(S),cd={};
   if(CA)S.post.forEach(function(p){if(p.acct!==CA||p.cur!=='INR')return;var bk=blockById(S,p.grp);if(bk&&bk.type==='monthclose')return;cd[p.date]=(cd[p.date]||0)+(p.dir==='in'?p.amt:-p.amt)});
@@ -855,9 +859,10 @@ function profitTotals(S,from,to){
 
 /* profit summary: deals, DT, commission, expenses, net (AED) */
 function profitSummary(S,from,to){
-  var pl=profitLines(S),deal=0,dt=0,pend=0,exp=0,expInr=0,comm=0,commInrL=0,commPend=0,commConv=0;
+  var pl=profitLines(S),deal=0,dt=0,pend=0,exp=0,expInr=0,comm=0,commInrL=0,commPend=0,commConv=0,openNeed=0;
   pl.lines.forEach(function(x){
     if(from&&x.date<from)return;if(to&&x.date>to)return;
+    if(x.openNeed)openNeed+=x.qty||0;
     if(x.kind==='comm'&&x.cur==='INR')commInrL+=x.inr;
     if(x.aed==null){pend+=x.inr||0;if(x.kind==='comm'&&x.cur==='INR')commPend+=x.inr;return}
     if(x.kind==='comm'){comm+=x.aed;if(x.cur==='INR')commConv+=x.aed}else if(x.kind==='fifo'&&x.cur==='DT')dt+=x.aed;else deal+=x.aed
@@ -873,7 +878,7 @@ function profitSummary(S,from,to){
   if(CA)S.post.forEach(function(p){if(p.acct!==CA||p.cur!=='AED')return;var bk=blockById(S,p.grp);if(bk&&bk.type==='monthclose')return;
     if(from&&p.date<from)return;if(to&&p.date>to)return;cAed+=p.dir==='in'?p.amt:-p.amt});
   deal=r2(deal);dt=r2(dt);exp=r2(exp);cAed=r2(cAed);comm=r2(comm+cAed);
-  return{deal:deal,dt:dt,comm:comm,commOld:commOld,commConv:r2(commConv),commAed:cAed,commInr:r2(commInrL),commPend:r2(commPend),exp:exp,expInr:r2(expInr),pendInr:r2(pend),net:r2(deal+dt+comm-exp)}
+  return{deal:deal,dt:dt,comm:comm,commOld:commOld,commConv:r2(commConv),commAed:cAed,commInr:r2(commInrL),commPend:r2(commPend),exp:exp,expInr:r2(expInr),pendInr:r2(pend),openNeed:r2(openNeed),net:r2(deal+dt+comm-exp)}
 }
 
 /* ---------- statements ---------- */
@@ -926,8 +931,8 @@ function startNewBook(S,date,cbOpen){
   Object.keys(S.accounts).forEach(function(k){var a=S.accounts[k],o={};a.cur.forEach(function(cu){var b=bal(S,k,cu);if(Math.abs(b)>=0.005)o[cu]=r2(b)});
     N.accounts[k]={code:k,type:a.type,cur:a.cur.slice(),aliases:(a.aliases||[]).slice(),rtl:!!a.rtl,open:o};if(a.cbk!=null)N.accounts[k].cbk=a.cbk});
   N.open={AED:stockPos(S,'AED'),DT:stockPos(S,'DT')};
-  ['AED','DT'].forEach(function(cu){f.left[cu].forEach(function(l){if(!(l.rem>TOL))return;
-    N.moves.push({id:N.seq++,grp:0,date:P.prev,cur:cu,dir:'in',qty:r2(l.rem),rate:l.rate,layer:true,consume:false,pos:false,name:l.name||'opening stock',viaAed:false,xr:null,narr:'Opening stock carried from '+fd(l.date)+' @ '+l.rate})})});
+  ['AED','DT'].forEach(function(cu){f.left[cu].forEach(function(l){if(!(l.rem>TOL)||!(isFinite(l.rate)&&l.rate>0))return;
+    N.moves.push({id:N.seq++,grp:0,date:P.prev,cur:cu,dir:'in',qty:r2(l.rem),rate:l.rate,layer:true,consume:false,pos:false,name:l.name||'opening stock',viaAed:false,xr:null,narr:'Opening stock carried'+(l.date>'0001'?' from '+fd(l.date):'')+' @ '+l.rate})})});
   N.places=(S.places||N.places).slice();N.openDate=date;N.closed[P.prev]=1;
   if(cbOpen!=null)N.cbAnchor={date:date,open:r2(cbOpen),at:Date.now()};
   N.prevBook={until:P.prev,from:(S.post.map(function(p){return p.date}).sort()[0])||null,at:Date.now(),posts:S.post.length};
@@ -939,7 +944,7 @@ function startNewBook(S,date,cbOpen){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2027-01-01.2';
+var APP_VERSION='2027-01-01.3';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1003,7 +1008,6 @@ function rbHtml(S0,P){
 function confirmPost(title,P,onOk,extra){
   modal('<h3>'+esc(title)+'</h3>'+rbHtml(S,P)+(extra||''),'Save',onOk)
 }
-function mDelta(n,c){return(n>=0?'+':'−')+money(Math.abs(n),c)}
 
 /* ----- account suggestions ----- */
 function suggest(inp){
@@ -1085,7 +1089,6 @@ function render(keep){
 function sheetTitle(){return(V.date===todayDubai()?'Today\'s sheet':'Sheet')+' · '+esc(fd(V.date))}
 function delBtn(gid){return'<button data-act="delgrp" data-v="'+esc(gid)+'">del</button>'}
 function cashBtns(gid){return'<button data-act="editcash" data-v="'+esc(gid)+'">edit</button>'+delBtn(gid)}
-function dealBtns(gid){return'<button data-act="editgrp" data-v="'+esc(gid)+'">edit</button>'+delBtn(gid)}
 
 function picHead(){return''}
 function rowAct(h){return h?' <span class="act">'+h+'</span>':''}
@@ -1564,7 +1567,6 @@ function findHtml(q){
 }
 function fndChips(){var src=V.fndSrc||'all';return'<div class="chips">'+FND_SRC.map(function(x){return'<button type="button" class="chip'+(x[0]===src?' on':'')+'" data-act="fndsrc" data-v="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>'}
 function nilTxt(){return'<span class="nil">NIL</span>'}
-function posTxt(n,c){return Math.abs(n)<0.005?nilTxt():n<0?'<span class="oo">OUT '+money(-n,c)+'</span>':'<span class="ii">IN '+money(n,c)+'</span>'}
 function tone(n){return Math.abs(n)<0.005?'nil':n<0?'oo':'ii'}
 function oiTxt(b,c){return Math.abs(b)<0.005?nilTxt():b<0?'<span class="oo">OUT '+money(-b,c)+'</span>':'<span class="ii">IN '+money(b,c)+'</span>'}
 function pendLists(){
@@ -1606,27 +1608,14 @@ function crownOwn(d){
 function firstEntryDate(){var d='';S.post.forEach(function(p){if(!d||p.date<d)d=p.date});S.moves.forEach(function(m){if(!d||m.date<d)d=m.date});return d}
 function openAsOf(){return S.openDate?'as of '+fd(S.openDate):(firstEntryDate()?'date not set · first entry '+fd(firstEntryDate()):'date not set')}
 /* Crown's own AED ledger: every group (cash entry or deal) that changes Crown's own money, one row each */
-function crownOwnLedger(){
-  var ex=function(k){var a=S.accounts[k];return !a||k==='CROWN'||k==='RESERVE'||a.type==='expense'||a.type==='commission'||a.cur.indexOf('AED')<0};
-  var open=S.open.AED||0;Object.keys(S.accounts).forEach(function(k){if(ex(k))return;var a=S.accounts[k];open-=((a.open&&a.open.AED)||0)});
-  var g={};function G(id){return g[id]||(g[id]={d:0,parts:{}})}
-  S.moves.forEach(function(m){if(m.cur!=='AED'||!m.pos)return;G(m.grp).d+=m.dir==='in'?m.qty:-m.qty});
-  S.post.forEach(function(p){if(p.cur!=='AED')return;var e=G(p.grp);if(!ex(p.acct))e.d-=p.dir==='in'?p.amt:-p.amt;e.parts[p.acct+(p.narr?' · '+p.narr:'')]=1});
-  var rows=[];Object.keys(g).forEach(function(id){var e=g[id];if(Math.abs(e.d)<0.005)return;var b=blockById(S,id)||{};
-    rows.push({id:id,date:b.date||'',at:b.at||0,d:r2(e.d),narr:Object.keys(e.parts).join(', ')||b.sum||''})});
-  rows.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:a.at-b.at});
-  var run=r2(open);rows.forEach(function(r){run=r2(run+r.d);r.bal=run});
-  return{open:r2(open),rows:rows,close:run}
-}
 /* Crown's book, cash day: only AED cash book entries that are Crown's own money.
    Cash counted by default: expense and commission accounts, CROWN, RTL, and anyone on an AED deal line.
-   Agents who keep money with Crown (AED balance IN of 50 or more, like PRVN) count by their AED deal lines instead of their cash. The bookkeeper can switch any account.
+   Agents who keep money with Crown (like PRVN) are switched by the bookkeeper to count by their AED deal lines instead of their cash.
+   (A rule based on today's balance was tried and removed: it changed past days whenever a balance changed.)
    Not counted: Aman, agents and anyone whose cash only passes through. The bookkeeper can switch any account on or off. */
 function cbCounts(code){var a=S.accounts[code];if(!a)return false;if(a.cbk!=null)return !!a.cbk;
   if(a.type==='expense'||a.type==='commission'||code==='CROWN'||code==='RTL')return true;
   if(a.type==='partner')return false;
-  /* an agent who keeps money with Crown (AED balance IN of 50 or more): its cash only moves its own money, so its deal lines count instead */
-  if(bal(S,code,'AED')>=50)return false;
   var ix=IX(S);if(!ix.__cbdiv){var m={},cs={};S.post.forEach(function(p){if(p.cur!=='AED')return;var bk=blockById(S,p.grp);if(!bk)return;if(bk.type==='aedcash')cs[p.acct]=1;else if(bk.type==='div'||bk.type==='mul'||bk.type==='aman')m[p.acct]=1});Object.defineProperty(ix,'__cbdiv',{value:m,enumerable:false});Object.defineProperty(ix,'__cbcs',{value:cs,enumerable:false})}
   return !!ix.__cbdiv[code]}
 function cbRows(){var out=[],skip={RESERVE:1,AZ:1,CROWN:1};S.post.forEach(function(p){if(p.cur!=='AED')return;var bk=blockById(S,p.grp);if(!bk)return;var on=cbCounts(p.acct);
@@ -1679,14 +1668,6 @@ function crownOwnCard(){
 }
 function addDaysU(d,n){var t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)}
 function oiPlain(n){return Math.abs(n)<0.005?'NIL':(n<0?'OUT ':'IN ')+money2(Math.abs(n),'AED')}
-function crownOwnModal(){
-  var c=crownOwn(),hold=0,owe=0;c.list.forEach(function(x){if(x[1]>0)hold+=x[1];else owe+=-x[1]});
-  modal('<h3>Crown\'s own AED</h3><table class="sheet"><tr><td>Cash in the office</td><td class="n">'+money2(c.cash,'AED')+'</td></tr>'
-   +'<tr><td>Less: money others keep with Crown (IN)</td><td class="n oo">−'+money2(r2(hold),'AED')+'</td></tr>'
-   +'<tr><td>Add: money others owe Crown (OUT)</td><td class="n ii">+'+money2(r2(owe),'AED')+'</td></tr>'
-   +'<tr class="tot"><td>Crown\'s own</td><td class="n">'+oiTxt(c.own,'AED')+'</td></tr></table>'
-   +'<div class="mute" style="margin-top:6px">OUT = Crown has used more than its own money (an overdraft from Aman or agents). IN = Crown has its own money in the office. Expenses, CROWN and RESERVE count as Crown\'s own. DT stock is shown on its own.</div>',null,null,'Close')
-}
 function renderLedger(){
   var aedP=stockPos(S,'AED'),dtP=stockPos(S,'DT'),amB=bal(S,'AMAN','AED'),azB=bal(S,'AZ','INR');
   function stk(n,c){return Math.abs(n)<0.005?nilTxt():'<span class="'+(n<0?'oo':'ii')+'">'+money(n,c)+'</span>'}
@@ -1790,7 +1771,6 @@ function batchList(){
 function r4(x){return x==null?'':(Math.round(x*10000)/10000).toString()}
 
 /* ----- statement image ----- */
-function fit(g,t,mw){t=String(t==null?'':t);if(g.measureText(t).width<=mw)return t;while(t.length>1&&g.measureText(t+'…').width>mw)t=t.slice(0,-1);return t+'…'}
 /* ----- statement image (same look as the shop app) ----- */
 var BIZ='Crown',FONT_='system-ui,Arial,sans-serif';
 function wrapLines(g,t,mw){
@@ -2072,6 +2052,7 @@ function renderDay(){
    +prow('Net profit (AED)','<span class="'+(sd.net<0?'oo':'ii')+'">'+sg(sd.net)+'</span>','<span class="'+(sm.net<0?'oo':'ii')+'">'+sg(sm.net)+'</span>','tot')+'</table>'
    +'<div class="mute" style="margin-top:6px">All in AED. Deals profit = division groups and AED sold to Aman. DT profit = USDT deals at the day\'s average AED rate, or the nearest day\'s. Commission = the day\'s INR commission ÷ that day\'s average AED rate, or the nearest day\'s. Profit goes to the reserve account at month end.</div>';
   if(sm.pendInr)ph+='<div class="flag warn">INR '+money2(sm.pendInr,'INR')+' of profit is waiting for an AED rate (see below).</div>';
+  if(sm.openNeed)ph+='<div class="flag bad">'+money2(sm.openNeed,'DT')+' DT sold this month came from the opening DT, which has no cost yet, so its DT profit is missing. Type the cost in Settings → Opening balances.</div>';
   if(sd.commInr||sm.commInr)ph+='<div class="mute">Commission in INR: today '+money2(sd.commInr,'INR')+' · this month '+money2(sm.commInr,'INR')+'. Each day is divided by that day\'s average AED rate (no AED deal that day: yesterday\'s, else tomorrow\'s) and counted in AED above.</div>';
   if(sm.expInr)ph+='<div class="mute">Expenses in INR this month: '+money2(sm.expInr,'INR')+' (not converted).</div>';
   var pl=profitLines(S).lines.filter(function(x){return x.date.slice(0,7)===ym});
@@ -2135,12 +2116,14 @@ function lockedOpening(){
      +'<div class="lockrow"><span>Opening AED cash (office, before the first entry)</span><b>'+money2(S.open.AED||0,'AED')+'</b></div>'
      +'<div class="lockrow"><span>Opening balances are</span><b>'+esc(openAsOf())+'</b></div>'
      +'<div class="lockrow"><span>Opening DT wallet (before the first entry)</span><b>'+money2(S.open.DT||0,'DT')+'</b></div>'
+     +'<div class="lockrow"><span>Cost of the opening DT</span><b>'+(S.openRate&&S.openRate.DT?S.openRate.DT+' INR per DT':(S.open.DT?'<span class="oo">not set</span>':'—'))+'</b></div>'
      +accOpenTable(false)+'<div style="height:10px"></div><button class="btn sec" data-act="unlock">Unlock to change</button>';
     return h
   }
   return'<div class="flag bad" style="margin-top:0">Unlocked. A change here moves the balance of every day.</div>'
    +'<label class="l">Opening AED cash (office, before the first entry)</label><input type="number" inputmode="decimal" step="any" id="opAED" value="'+(S.open.AED||0)+'">'
-   +'<label class="l">Opening DT wallet (before the first entry)</label><input type="number" inputmode="decimal" step="any" id="opDT" value="'+(S.open.DT||0)+'">'+'<label class="l">These opening balances are as of (the date they were counted)</label><input type="date" id="opDate" value="'+esc(S.openDate||'')+'">'
+   +'<label class="l">Opening DT wallet (before the first entry)</label><input type="number" inputmode="decimal" step="any" id="opDT" value="'+(S.open.DT||0)+'">'
+   +'<label class="l">Cost of that opening DT (INR per DT)</label><input type="number" inputmode="decimal" step="any" id="opDTr" value="'+(S.openRate&&S.openRate.DT||'')+'" placeholder="e.g. 100.25"><div class="mute">The opening DT is sold first. Without its cost, DT profit on it cannot be worked out.</div>'+'<label class="l">These opening balances are as of (the date they were counted)</label><input type="date" id="opDate" value="'+esc(S.openDate||'')+'">'
    +accOpenTable(true)+'<div class="two" style="margin-top:10px"><button class="btn sec" data-act="lock">Lock again</button><button class="btn" data-act="saveopen">Save</button></div>'
 }
 function renderSettings(){
@@ -2173,12 +2156,14 @@ function saveOpening(){
   if(bad){toast('Every opening box needs a number (0 is fine)');return}
   if(na!==oa)ch+='<div class="rb">Opening AED cash: '+money2(oa,'AED')+' → <b>'+money2(na,'AED')+'</b><div class="mute">Cash in hand of every day moves by '+(na-oa>0?'+':'−')+money2(Math.abs(na-oa),'AED')+'.</div></div>';
   if(nd!==od)ch+='<div class="rb">Opening DT wallet: '+money2(od,'DT')+' → <b>'+money2(nd,'DT')+'</b><div class="mute">DT stock of every day moves by '+(nd-od>0?'+':'−')+money2(Math.abs(nd-od),'DT')+'.</div></div>';
+  var rEl=$('opDTr'),nr=rEl&&rEl.value!==''?+rEl.value:null,orr=S.openRate&&S.openRate.DT?S.openRate.DT:null;if(nr!=null&&(isNaN(nr)||nr<0)){toast('The DT cost must be a number');return}
+  if(nr!==orr)ch+='<div class="rb">Cost of the opening DT: '+(orr||'not set')+' → <b>'+(nr||'not set')+'</b><div class="mute">DT profit on the opening DT is worked out again.</div></div>';
   if(nod!==(S.openDate||''))ch+='<div class="rb">Opening date: '+(S.openDate?fd(S.openDate):'not set')+' → <b>'+(nod?fd(nod):'not set')+'</b></div>';
   function oi(v,c){return v===0?'0':(v<0?'OUT ':'IN ')+money2(Math.abs(v),c)}
   acc.forEach(function(x){ch+='<div class="rb"><b>'+esc(x.code)+' '+x.c+'</b>: '+oi(x.ov,x.c)+' → <b>'+oi(x.nv,x.c)+'</b></div>'});
   if(!ch){V.unlock=false;toast('No change');render(true);return}
   modal('<h3>Change opening balances?</h3>'+ch+'<div class="flag warn">Check this with Crown before saving.</div>','Yes, change',function(){
-    S.open.AED=na;S.open.DT=nd;S.openDate=nod||null;acc.forEach(function(x){var ac=S.accounts[x.code];ac.open=ac.open||{};ac.open[x.c]=x.nv});
+    S.open.AED=na;S.open.DT=nd;S.openDate=nod||null;if(nr)S.openRate={DT:nr};else delete S.openRate;S.rev=(S.rev||0)+1;acc.forEach(function(x){var ac=S.accounts[x.code];ac.open=ac.open||{};ac.open[x.c]=x.nv});
     V.unlock=false;save();toast('Opening balances saved');render(true)
   })
 }
