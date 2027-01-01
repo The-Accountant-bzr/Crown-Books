@@ -905,12 +905,41 @@ function importJSON(t){
   x.dayRate=x.dayRate||{};x.open=x.open||{AED:0,DT:0};x.seq=x.seq||1;x.where=x.where||{};x.closed=x.closed||{};x.months=x.months||{};if(x.accounts&&x.accounts.EXP&&x.accounts.EXP.type==='agent'){x.accounts.EXP.type='expense';x.accounts.EXP.cur=['AED']}if(x.accounts){var cm=x.accounts.COMMISSION;if(!cm&&!x.accounts.COMM)x.accounts.COMMISSION={code:'COMMISSION',type:'commission',cur:['AED','INR'],aliases:['COMM'],rtl:false,open:{}};else if(cm&&cm.type!=='commission'){cm.type='commission';cm.cur=['AED','INR'];cm.open=cm.open||{};if(cm.open.INR==null)cm.open.INR=0}}if(x.accounts&&!x.accounts.RESERVE)x.accounts.RESERVE={code:'RESERVE',type:'partner',cur:['AED','INR'],aliases:[],rtl:false,open:{}};if(x.accounts&&!x.accounts.RTL)x.accounts.RTL={code:'RTL',type:'customer',cur:['AED','INR'],aliases:[],rtl:true,open:{}};if(!Array.isArray(x.places)||!x.places.length)x.places=['Office','Safe','Bank'];
   return{ok:x}
 }
+/* New book from a date (e.g. 01-Jan-2027). The old book is archived as a backup file by the screen first.
+   Accounts, names, types and Crown's-book switches are kept. Every account's closing balance becomes its opening,
+   office cash and the DT wallet carry over, and stock still held carries its cost (FIFO) so later profit stays right.
+   The bookkeeper then checks each opening against what he counted and corrects it in Settings. */
+function planNewBook(S,date){
+  var P={errors:[],warns:[]},prev=addDays(date,-1),open={};
+  S.post.forEach(function(p){var bk=blockById(S,p.grp);if(bk&&bk.type==='monthclose')return;if(p.date<date&&!(S.closed&&S.closed[p.date]))open[p.date]=1});
+  S.moves.forEach(function(m){if(m.grp===0)return;if(m.date<date&&!(S.closed&&S.closed[m.date]))open[m.date]=1});
+  var od=Object.keys(open).sort();if(od.length)P.errors.push({m:'Close these days first: '+od.map(fd).join(', ')});
+  var later=S.post.some(function(p){return p.date>=date})||S.moves.some(function(m){return m.date>=date});
+  if(later)P.errors.push({m:'There are entries on or after '+fd(date)+'. A new book must start before any of its entries.'});
+  var pm=prev.slice(0,7),has=S.post.some(function(p){return p.date.slice(0,7)===pm});
+  if(has&&!(S.months&&S.months[pm]))P.errors.push({m:'Close the month '+pm+' first (Day tab, Month end), so its profit is in RESERVE.'});
+  P.ok=!P.errors.length;P.date=date;P.prev=prev;return P
+}
+function startNewBook(S,date,cbOpen){
+  var P=planNewBook(S,date);if(!P.ok)return P;
+  var N=newState(),f=fifo(S);
+  Object.keys(S.accounts).forEach(function(k){var a=S.accounts[k],o={};a.cur.forEach(function(cu){var b=bal(S,k,cu);if(Math.abs(b)>=0.005)o[cu]=r2(b)});
+    N.accounts[k]={code:k,type:a.type,cur:a.cur.slice(),aliases:(a.aliases||[]).slice(),rtl:!!a.rtl,open:o};if(a.cbk!=null)N.accounts[k].cbk=a.cbk});
+  N.open={AED:stockPos(S,'AED'),DT:stockPos(S,'DT')};
+  ['AED','DT'].forEach(function(cu){f.left[cu].forEach(function(l){if(!(l.rem>TOL))return;
+    N.moves.push({id:N.seq++,grp:0,date:P.prev,cur:cu,dir:'in',qty:r2(l.rem),rate:l.rate,layer:true,consume:false,pos:false,name:l.name||'opening stock',viaAed:false,xr:null,narr:'Opening stock carried from '+fd(l.date)+' @ '+l.rate})})});
+  N.places=(S.places||N.places).slice();N.openDate=date;N.closed[P.prev]=1;
+  if(cbOpen!=null)N.cbAnchor={date:date,open:r2(cbOpen),at:Date.now()};
+  N.prevBook={until:P.prev,from:(S.post.map(function(p){return p.date}).sort()[0])||null,at:Date.now(),posts:S.post.length};
+  N.bak=0;N.chg=1;
+  P.state=N;P.stock={AED:f.left.AED.reduce(function(s,l){return s+l.rem},0),DT:f.left.DT.reduce(function(s,l){return s+l.rem},0)};return P
+}
 
 </script>
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2026-12-30.2';
+var APP_VERSION='2027-01-01.1';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -2070,6 +2099,32 @@ function accOpenTable(edit){
   });
   return'<h2 style="margin:14px 0 4px">Account opening balances</h2><div class="mute">Type the amount and pick the side, OUT or IN, the same side the entries use.</div><div class="scroll"><table class="sheet"><tr><th>Account</th><th class="n">Amount</th><th>Side</th></tr>'+rows.join('')+'</table></div>'
 }
+function nbDate(){var t=todayDubai();return t.slice(0,8)+'01'}
+function newBookCard(){
+  if(isViewer())return'';
+  var d=V.nbDate||nbDate(),P=planNewBook(S,d),pb=S.prevBook;
+  var h='<div class="mute">Starts a clean book from a date, for example <b>01-Jan-2027</b>. The old book is saved first as an archive file (download it and keep it). Every account stays, with its closing balance as its opening. Then you check each opening against what you counted, and correct it below in Opening balances.</div>'
+   +(pb?'<div class="flag okf">This book started on '+esc(fd(S.openDate))+'. The earlier book (until '+esc(fd(pb.until))+') is in the archive file.</div>':'')
+   +'<label class="l">New book starts on</label><input type="date" id="nbDate" value="'+esc(d)+'">';
+  if(!P.ok)h+=P.errors.map(function(e){return'<div class="flag bad">'+esc(e.m)+'</div>'}).join('');
+  else h+='<div class="flag okf">Ready. All days up to '+esc(fd(P.prev))+' are closed and the month is closed.</div><button class="btn" data-act="newbook">Start the new book on '+esc(fd(d))+'</button>';
+  return card('stNew','New book (fresh start)',h,false)
+}
+function newBookGo(){
+  var d=$('nbDate')?$('nbDate').value:nbDate();V.nbDate=d;var P=planNewBook(S,d);if(!P.ok){render(true);return}
+  var cb=crownCashLedger().close;
+  modal('<h3>Start the new book on '+esc(fd(d))+'?</h3><div class="rb">1. The whole old book is saved as an archive file. <b>Keep that file.</b> It is also kept inside this phone.</div>'
+   +'<div class="rb">2. All entries until '+esc(fd(P.prev))+' leave this app. Each account keeps its code, names and type, and its closing balance becomes its opening.</div>'
+   +'<div class="rb">3. Office cash '+money2(stockPos(S,'AED'),'AED')+' and DT wallet '+money2(stockPos(S,'DT'),'DT')+' carry over. Stock still held keeps its cost.</div>'
+   +'<div class="rb">4. Crown\'s book starts at '+signed(cb,'AED')+'.</div>'
+   +'<div class="flag warn">After this, open Opening balances below, unlock, and correct every account to the counted figure.</div>','Save archive and start',function(){
+    var old=exportJSON(S),name='crown-archive-until-'+P.prev+'.txt';
+    idbPut('archive-'+P.prev,old).catch(function(){});
+    wrapBackupZ(old).then(function(t){deliverBackup(t,name)}).catch(function(){deliverBackup(wrapBackup(old),name)});
+    var R=startNewBook(S,d,cb);if(!R.ok){toast(R.errors[0].m);return}
+    S=R.state;V.unlock=true;V.fold.stOpen=true;save();toast('New book started on '+fd(d)+'. Now check the openings.');render(true)
+  })
+}
 function lockedOpening(){
   var h='';
   if(!V.unlock){
@@ -2087,7 +2142,7 @@ function lockedOpening(){
 }
 function renderSettings(){
   if(isViewer())return viewerBar()+card('stRole','This phone',roleCard(),true)+card('stDrive','Google Drive',driveCard(),true);
-  var h=card('stRole','This phone',roleCard(),false)+card('stOpen','Opening balances',lockedOpening(),true);
+  var h=card('stRole','This phone',roleCard(),false)+newBookCard()+card('stOpen','Opening balances',lockedOpening(),true);
   h+=card('stAcct','Accounts','<details><summary>Add an account</summary>'
    +'<label class="l">Code</label><input type="text" id="naCode" autocapitalize="characters">'
    +'<label class="l">Type</label><select id="naType"><option value="customer">Customer (AED and INR)</option><option value="agent">Agent (AED only)</option><option value="expense">Expense (one currency)</option></select>'
@@ -2415,7 +2470,7 @@ function restoreText(txt){
 }
 /* ----- events ----- */
 document.addEventListener('mousedown',function(e){var c=e.target.closest?e.target.closest('.sugg .chip'):null;if(c)e.preventDefault()});
-document.addEventListener('input',function(e){var t=e.target;if(t.id==='acQ'){var q=t.value.trim().toLowerCase();[].forEach.call(document.querySelectorAll('#acTbl tr'),function(r){r.style.display=!q||r.getAttribute('data-k').indexOf(q)>=0?'':'none'});return}if(t.id==='fnd'){V.fndQ=t.value;V.fndN=15;var fr=$('fndRes');if(fr)fr.innerHTML=findHtml(t.value);return}if(t.classList&&t.classList.contains('acin'))suggest(t);if(t.hasAttribute&&(t.hasAttribute('data-wh')||t.id==='wh_on'||t.id==='wh_oa'))whereInput(t);if(t.id==='aedAcct')showBal('aedAcct','AED','aedBal');if(t.id==='inrOut')showBal('inrOut','INR','inrOutBal');if(t.id==='inrIn')showBal('inrIn','INR','inrInBal');if(t.id==='stAcct'){V.stmt.acct=t.value}});
+document.addEventListener('input',function(e){var t=e.target;if(t.id==='nbDate'){V.nbDate=t.value;render(true);return}if(t.id==='acQ'){var q=t.value.trim().toLowerCase();[].forEach.call(document.querySelectorAll('#acTbl tr'),function(r){r.style.display=!q||r.getAttribute('data-k').indexOf(q)>=0?'':'none'});return}if(t.id==='fnd'){V.fndQ=t.value;V.fndN=15;var fr=$('fndRes');if(fr)fr.innerHTML=findHtml(t.value);return}if(t.classList&&t.classList.contains('acin'))suggest(t);if(t.hasAttribute&&(t.hasAttribute('data-wh')||t.id==='wh_on'||t.id==='wh_oa'))whereInput(t);if(t.id==='aedAcct')showBal('aedAcct','AED','aedBal');if(t.id==='inrOut')showBal('inrOut','INR','inrOutBal');if(t.id==='inrIn')showBal('inrIn','INR','inrInBal');if(t.id==='stAcct'){V.stmt.acct=t.value}});
 document.addEventListener('change',function(e){
   var t=e.target;
   if(t.id==='restoreFile'&&t.files&&t.files[0]){restoreFile(t.files[0]);t.value='';return}
@@ -2461,6 +2516,7 @@ document.addEventListener('click',function(e){
   if(a==='delacct'){delAcct(v);return}
   if(a==='sheetimg'){sheetPicture();return}
   if(a==='inrimg'){inrPicture();return}
+  if(a==='newbook'){newBookGo();return}
   if(a==='aedsave'){aedSave();return}
   if(a==='inrsave'){inrSave();return}
   if(a==='inrri'){var d=inrForm(),n=v[0],r=v[1];d['c'+n+'ri']=d['c'+n+'ri']===r?'':r;[].forEach.call(document.querySelectorAll('[data-act=inrri]'),function(x){var w=x.getAttribute('data-v');if(w[0]===n)x.classList.toggle('on',d['c'+n+'ri']===w[1])});return}
