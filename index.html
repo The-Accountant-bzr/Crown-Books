@@ -48,6 +48,8 @@ label.l{font-size:11px;color:var(--mute);display:block;margin:8px 0 2px}
 .btn.danger{background:var(--bad)}
 .btn.sm{width:auto;padding:8px 12px;font-size:14px}
 .tapr{cursor:pointer}.tapr:active td{background:rgba(31,79,216,.08)}
+td.n.l11{font-size:11px!important}td.n.l13{font-size:10px!important}
+td.dd .yr{display:block;font-size:9px;opacity:.75;line-height:1.1}
 .lnk{background:none;border:0;padding:0 2px;color:var(--mute,#6b7280);font-size:.8em;text-decoration:underline;cursor:pointer}
 .ibox{border:1px solid var(--line,#e2e5ea);border-left:4px solid var(--in);border-radius:12px;padding:8px 10px 10px;margin:10px 0 0}
 .ibox.out{border-left-color:var(--out)}
@@ -203,7 +205,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px 0}
 .pic .sheet th{padding-top:7px;padding-bottom:7px}
 .pic .sheet td:first-child,.pic .sheet th:first-child{padding-left:8px}.pic .sheet td:last-child,.pic .sheet th:last-child{padding-right:8px}
 .pic .sheet td.n,.pic .sheet th.n{font-size:12.5px;white-space:nowrap}
-.pic .stmt{table-layout:fixed;width:100%}.pic .stmt th:nth-child(1){width:13%}.pic .stmt td.dd{overflow:visible;padding-left:6px!important;padding-right:2px!important;font-size:10.5px!important;font-variant-numeric:tabular-nums}.pic .stmt th:nth-child(3),.pic .stmt th:nth-child(4){width:17%}.pic .stmt th:nth-child(5){width:19%}
+.pic .stmt{table-layout:fixed;width:100%}.pic .stmt th:nth-child(1){width:13%}.pic .stmt td.dd{overflow:visible;padding-left:6px!important;padding-right:2px!important;font-size:10.5px!important;font-variant-numeric:tabular-nums}.pic .stmt th:nth-child(3),.pic .stmt th:nth-child(4){width:17.5%}.pic .stmt th:nth-child(5){width:21%}.pic .stmt td.n{letter-spacing:-.25px}
 .pic .stmt td,.pic .stmt th{overflow:hidden}.pic .stmt td.nr{word-break:break-word;overflow:visible;padding-left:7px!important}.pic .stmt td.nr .dl2{font-size:10.5px;color:var(--mute);margin-top:1px}.pic .stmt td.n{font-size:12px;padding-left:1px;padding-right:2px}.pic .stmt th.n{font-size:10.5px;letter-spacing:.02em}.pic .stmt th{font-size:10.5px;letter-spacing:.03em}.pic .stmt td.dd{font-size:10.5px}
 .pic .act button{padding:1px 6px 1px 0;font-size:12px}
 .pic tr.opn td{padding-top:7px;padding-bottom:7px}
@@ -944,7 +946,7 @@ function startNewBook(S,date,cbOpen){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2027-01-01.3';
+var APP_VERSION='2027-01-01.4';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1084,8 +1086,11 @@ function render(keep){
   if(V.tab==='deals'&&V.blocks.length)renderPrev();
   if(V.tab==='deals')$('msg').value=V.msg;
   if(V.tab==='settings')fillSnaps();
+  fitNums();
   window.scrollTo(0,keep?y:0)
 }
+/* a very long number (e.g. 10,88,218.97 INR) gets a slightly smaller font so it never spills into the next column */
+function fitNums(){try{var cs=document.querySelectorAll('.pic .stmt td.n');for(var i=0;i<cs.length;i++){var n=cs[i].textContent.length;if(n>=11)cs[i].classList.add(n>=12?'l13':'l11')}}catch(e){}}
 function sheetTitle(){return(V.date===todayDubai()?'Today\'s sheet':'Sheet')+' · '+esc(fd(V.date))}
 function delBtn(gid){return'<button data-act="delgrp" data-v="'+esc(gid)+'">del</button>'}
 function cashBtns(gid){return'<button data-act="editcash" data-v="'+esc(gid)+'">edit</button>'+delBtn(gid)}
@@ -1624,13 +1629,20 @@ function cbRows(){var out=[],skip={RESERVE:1,AZ:1,CROWN:1};S.post.forEach(functi
     if(!on&&!skip[p.acct]&&(bk.type==='div'||bk.type==='mul'||bk.type==='aman')){var a=S.accounts[p.acct];if(!a||a.type==='expense'||a.type==='commission')return;
       out.push({date:p.date,acct:p.acct,d:p.dir==='out'?p.amt:-p.amt,narr:'deal · '+(p.narr||''),id:p.id,on:true,src:'deal'})}});
   out.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:a.id-b.id});return out}
+/* accounts whose cash is counted now but that keep 50 AED or more with Crown: they look like agents. Only a suggestion: nothing changes until the bookkeeper taps. */
+function cbSuggestHtml(){
+  var L=Object.keys(S.accounts).filter(function(k){var a=S.accounts[k];return a.cbk==null&&a.type!=='expense'&&a.type!=='commission'&&a.type!=='partner'&&k!=='CROWN'&&k!=='RTL'&&cbCounts(k)&&bal(S,k,'AED')>=50}).sort(function(a,b){return bal(S,b,'AED')-bal(S,a,'AED')});
+  if(!L.length)return'';
+  return'<div class="flag warn" style="margin-top:0"><b>Check these accounts.</b> Their cash is counted in Crown\'s book now, but they keep money with Crown, so they may be agents (like PRVN). For an agent, tap <b>Agent</b>: then only its AED deal lines count. For a customer, tap <b>Customer</b>.'
+   +L.map(function(k){return'<div class="crow" style="grid-template-columns:1fr auto auto"><span><b>'+esc(k)+'</b> <span class="mute">keeps '+money2(bal(S,k,'AED'),'AED')+'</span></span><button class="chip" data-act="cbk" data-v="'+esc(k)+'|0">Agent</button><button class="chip" data-act="cbk" data-v="'+esc(k)+'|1">Customer</button></div>'}).join('')+'</div>'
+}
 function crownDayHtml(d){
   var R=cbRows(),A=S.cbAnchor||null,mv={},days={};
   R.forEach(function(r){if(r.on)mv[r.date]=r2((mv[r.date]||0)+r.d)});
   function openOn(x){if(!A)return null;var v=A.open;Object.keys(mv).forEach(function(k){if(x>A.date&&k>=A.date&&k<x)v+=mv[k];if(x<A.date&&k>=x&&k<A.date)v-=mv[k]});return r2(v)}
   var op=openOn(d),rows=R.filter(function(r){return r.date===d}),on=rows.filter(function(r){return r.on}),off=rows.filter(function(r){return !r.on});
   var m=r2(mv[d]||0);
-  var h='<div class="two" style="margin-bottom:6px"><button class="btn sec sm" data-act="ownday" data-v="-1">◀ Day before</button><button class="btn sec sm" data-act="ownday" data-v="1">Next day ▶</button></div>'
+  var h=cbSuggestHtml()+'<div class="two" style="margin-bottom:6px"><button class="btn sec sm" data-act="ownday" data-v="-1">◀ Day before</button><button class="btn sec sm" data-act="ownday" data-v="1">Next day ▶</button></div>'
    +'<div class="mute" style="margin-bottom:6px">Counted like the bookkeeper\'s Crown book. Customers: their cash in the AED cash book, on the day it moved. Agents who keep money with Crown (PRVN…): their AED deal lines, because no cash moves for them.</div>'
    +'<div class="pic"><div class="scroll"><table class="sheet stmt"><tr><th>#</th><th>Details</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr>'
    +'<tr class="opn"><td colspan="4"><b>Opening '+esc(fd(d))+'</b></td><td class="n"><b>'+(op==null?'<span class="mute">type below</span>':signed(op,'AED'))+'</b></td></tr>';
@@ -1653,11 +1665,11 @@ function crownCashLedger(){var R=cbRows().filter(function(r){return r.on}),A=S.c
 function crownOwnCard(){
   var L=crownCashLedger(),c=crownOwn(),hold=0,owe=0;c.list.forEach(function(x){if(x[1]>0)hold+=x[1];else owe+=-x[1]});
   var cap=V.ownCap||150,hid=Math.max(0,L.rows.length-cap),shown=L.rows.slice(hid),tO=L.open<0?-L.open:0,tI=L.open>0?L.open:0;L.rows.forEach(function(r){if(r.d<0)tO+=-r.d;else tI+=r.d});
-  var h='<div class="mute">Only from the AED cash book: cash that really came in or went out for Crown, on the day it moved. Deals do not post here. Cash of Aman, agents and others whose money only passes through is not counted (see the cash-day card to change an account).</div>'
+  var h=(V.fold.lgOwnDay===false?cbSuggestHtml():'')+'<div class="mute">Only from the AED cash book: cash that really came in or went out for Crown, on the day it moved. Deals do not post here. Cash of Aman, agents and others whose money only passes through is not counted (see the cash-day card to change an account).</div>'
    +'<div class="pic"><div class="scroll"><table class="sheet stmt"><tr><th>Date</th><th>Details</th><th class="n">OUT</th><th class="n">IN</th><th class="n">Balance</th></tr>'
    +'<tr class="opn"><td colspan="4"><b>Opening</b> <span class="mute">'+(L.anchor?'worked back from your book opening of '+esc(fd(L.anchor.date)):'not set: type your book opening in the cash-day card above')+'</span></td><td class="n"><b>'+signed(L.open,'AED')+'</b></td></tr>';
   if(hid)h+='<tr class="opn"><td colspan="4"><button class="btn sec sm" data-act="ownmore">Show '+Math.min(hid,300)+' earlier ('+hid+' hidden)</button></td><td class="n"><b>'+signed(L.rows[hid-1].bal,'AED')+'</b></td></tr>';
-  shown.forEach(function(r,i){h+='<tr class="'+rowCls(r.date,i)+'"><td class="dd">'+esc(fds(r.date))+'</td><td class="nr">'+esc(r.narr)+'</td><td class="n oo">'+(r.d<0?money2(-r.d,'AED'):'')+'</td><td class="n ii">'+(r.d>0?money2(r.d,'AED'):'')+'</td><td class="n">'+signed(r.bal,'AED')+'</td></tr>'});
+  shown.forEach(function(r,i){h+='<tr class="'+rowCls(r.date,i)+'"><td class="dd">'+fdsH(r.date)+'</td><td class="nr">'+esc(r.narr)+'</td><td class="n oo">'+(r.d<0?money2(-r.d,'AED'):'')+'</td><td class="n ii">'+(r.d>0?money2(r.d,'AED'):'')+'</td><td class="n">'+signed(r.bal,'AED')+'</td></tr>'});
   if(!L.rows.length)h+='<tr><td colspan="5" class="mute">No entries yet.</td></tr>';
   h+='<tr class="cls"><td colspan="2">Closing</td><td class="n oo">'+(tO?money2(r2(tO),'AED'):'')+'</td><td class="n ii">'+(tI?money2(r2(tI),'AED'):'')+'</td><td class="n">'+signed(L.close,'AED')+'</td></tr></table></div>'
    +'<div class="note">OUT = cash Crown paid out (expense, money given). IN = cash Crown received (customers paying for deals, commission). Minus balance = Crown has used more than its own money.</div></div>'
@@ -1700,11 +1712,11 @@ function renderLedger(){
     sh+='<tr class="opn"><td colspan="4"><b>Opening balance</b> <span class="mute">'+esc(openAsOf())+'</span></td><td class="n"><b>'+signed(st.open,cc)+'</b></td></tr>';
     var capK=code+'|'+cc+'|'+V.stmt.per,cap=(V.stCap&&V.stCap.k===capK)?V.stCap.n:150,hid=Math.max(0,st.rows.length-cap),shown=hid?st.rows.slice(hid):st.rows;
     if(hid)sh+='<tr class="opn"><td colspan="4"><button class="btn sec sm" data-act="stmore" data-v="'+esc(capK)+'">Show '+Math.min(hid,300)+' earlier ('+hid+' hidden)</button></td><td class="n"><b>'+signed(st.rows[hid-1].bal,cc)+'</b></td></tr>';
-    shown.forEach(function(r,ri){ri+=hid;sh+='<tr class="'+rowCls(r.date,ri)+'"><td class="dd">'+esc(fds(r.date))+'</td><td class="nr">'+narrHtml(r.narr,r.ref,r.date)+'</td><td class="n oo">'+(r.out?money2(r.out,cc):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,cc):'')+'</td><td class="n">'+signed(r.bal,cc)+'</td></tr>'});
+    shown.forEach(function(r,ri){ri+=hid;sh+='<tr class="'+rowCls(r.date,ri)+'"><td class="dd">'+fdsH(r.date)+'</td><td class="nr">'+narrHtml(r.narr,r.ref,r.date)+'</td><td class="n oo">'+(r.out?money2(r.out,cc):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,cc):'')+'</td><td class="n">'+signed(r.bal,cc)+'</td></tr>'});
     if(!st.rows.length&&!pRows.length)sh+='<tr><td colspan="5" class="mute">No entries in this period.</td></tr>';
     if(withP){if(!pRows.length)sh+='<tr class="pend"><td colspan="5" class="mute">No pendings. Every customer INR ledger is clear.</td></tr>';
       else sh+='<tr class="pendh"><td colspan="5">Pendings, by the date they were posted</td></tr>';
-      pRows.forEach(function(r){sh+='<tr class="pend tap" data-act="openacct" data-v="'+esc(r.acct)+'"><td class="dd">'+(r.date?esc(fds(r.date)):'open')+'</td><td class="nr"><b class="nm">'+esc(r.acct)+'</b> <span class="mute">'+esc(r.note)+'</span>'+(r.narr?'<br><span>'+esc(r.narr)+'</span>':'')+'</td><td class="n oo">'+(r.out?money2(r.out,cc):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,cc):'')+'</td><td class="n">'+signed(r.bal,cc)+'</td></tr>'})}
+      pRows.forEach(function(r){sh+='<tr class="pend tap" data-act="openacct" data-v="'+esc(r.acct)+'"><td class="dd">'+(r.date?fdsH(r.date):'open')+'</td><td class="nr"><b class="nm">'+esc(r.acct)+'</b> <span class="mute">'+esc(r.note)+'</span>'+(r.narr?'<br><span>'+esc(r.narr)+'</span>':'')+'</td><td class="n oo">'+(r.out?money2(r.out,cc):'')+'</td><td class="n ii">'+(r.inn?money2(r.inn,cc):'')+'</td><td class="n">'+signed(r.bal,cc)+'</td></tr>'})}
     sh+='<tr class="cls"><td colspan="2">'+(withP?'With pendings':'Closing')+'</td><td class="n oo">'+(tO?money2(r2(tO),cc):'')+'</td><td class="n ii">'+(tI?money2(r2(tI),cc):'')+'</td><td class="n">'+signed(closeB,cc)+'</td></tr></table></div>'
      +'<div class="note">Balance: minus (−) = you owe us · plus (+) = we owe you</div></div>'
      +liveKey(st.rows.some(function(r){return !isClosed(r.date)}))+'<div class="flag '+(closeB<0?'bad':'okf')+' big"><b>'+esc(code)+' '+cc+(withP?' with pendings':'')+': '+esc(words(closeB,cc))+'</b></div>';
@@ -1737,6 +1749,8 @@ function balList(){
   return h
 }
 function fds(d){var s=fd(d);return String(d).slice(0,4)===todayDubai().slice(0,4)?s.slice(0,6):s.replace(/-(\d\d)(\d\d)$/,'-$2')}
+/* statement date cell: day and month on one line, the year below it (small) when it is not this year, so it never runs into the next column */
+function fdsH(d){var s=fd(d);return esc(s.slice(0,6))+(String(d).slice(0,4)!==todayDubai().slice(0,4)?'<span class="yr">'+esc(String(d).slice(0,4))+'</span>':'')}
 function rowCls(date,i){return(isClosed(date)?'':'live ')+(i%2?'alt':'')}
 function liveKey(any){return any?'<div class="mute" style="margin:6px 2px"><span class="lvk"></span> Amber bar = live row: its day is not closed yet.</div>':''}
 function dtLedger(){
@@ -1754,7 +1768,7 @@ function dtLedger(){
     var blk=g.grp?blockById(S,g.grp):null,nm=g.names.length?g.names.join(', '):(blk&&blk.n?'Group ('+blk.n+')':'DT entry');
     b=r2(b-g.net);if(g.net>0)tO=r2(tO+g.net);else tI=r2(tI-g.net);
     if(!isClosed(g.date))anyLive=true;
-    h+='<tr class="'+rowCls(g.date,shown-1)+'"><td class="dd">'+esc(fds(g.date))+'</td><td>'+esc(nm)+(g.tag?' <span class="mute">(deal of '+esc(g.tag)+')</span>':'')+'</td><td class="n oo">'+(g.net>0?money2(g.net,'DT'):'')+'</td><td class="n ii">'+(g.net<0?money2(-g.net,'DT'):'')+'</td><td class="n">'+signed(b,'DT')+'</td></tr>'});
+    h+='<tr class="'+rowCls(g.date,shown-1)+'"><td class="dd">'+fdsH(g.date)+'</td><td>'+esc(nm)+(g.tag?' <span class="mute">(deal of '+esc(g.tag)+')</span>':'')+'</td><td class="n oo">'+(g.net>0?money2(g.net,'DT'):'')+'</td><td class="n ii">'+(g.net<0?money2(-g.net,'DT'):'')+'</td><td class="n">'+signed(b,'DT')+'</td></tr>'});
   if(!shown)h+='<tr><td colspan="5" class="mute">No entries. A deal that buys and sells the same DT does not move the wallet.</td></tr>';
   h+='<tr class="cls"><td colspan="2">Closing wallet</td><td class="n oo">'+(tO?money2(tO,'DT'):'')+'</td><td class="n ii">'+(tI?money2(tI,'DT'):'')+'</td><td class="n">'+signed(b,'DT')+'</td></tr></table></div>';
   return'<div class="pic">'+picHead('USDT WALLET · DT','DT wallet','As of '+fd(todayDubai()),[['Opening wallet',signed(b0,'DT')],['Closing wallet',signed(b,'DT')]])+h+'<div class="note">OUT = kept in the wallet · IN = taken out of the wallet</div></div>'+liveKey(anyLive)
@@ -2534,7 +2548,7 @@ document.addEventListener('click',function(e){
   if(a==='openacct'){V.stmt.acct=v;var ac=S.accounts[v];V.stmt.cur=ac.cur[0];V.fold.lgStmt=true;setTab('ledger');var sc=document.querySelector('[data-fold=lgStmt]');if(sc&&sc.scrollIntoView)sc.scrollIntoView();return}
   if(a==='ownday'){V.ownDay=addDaysU(V.ownDay||todayDubai(),+v);render(true);return}
   if(a==='ownchk'){var bv=$('ownBook').value.trim();if(bv===''){delete S.cbAnchor}else{var nb=+bv;if(isNaN(nb)){toast('Type a number');return}S.cbAnchor={date:v,open:r2(nb),at:Date.now()}}save();toast('Saved');render(true);return}
-  if(a==='cbk'){var pr=v.split('|'),ac=S.accounts[pr[0]];if(!ac)return;ac.cbk=pr[1]==='1';S.rev=(S.rev||0)+1;save();toast(pr[0]+(ac.cbk?': its cash counts in Crown\'s book':': its deal lines count in Crown\'s book, not its cash'));render(true);return}
+  if(a==='cbk'){var pr=v.split('|'),ac=S.accounts[pr[0]];if(!ac)return;ac.cbk=pr[1]==='1';S.rev=(S.rev||0)+1;save();toast(pr[0]+(ac.cbk?' is a customer: its cash counts in Crown\'s book':' is an agent: its deal lines count in Crown\'s book, not its cash'));render(true);return}
   if(a==='crownown'){V.fold.lgOwn=!V.fold.lgOwn;render(true);var oc=document.querySelector('[data-fold=lgOwn]');if(oc&&oc.scrollIntoView)oc.scrollIntoView({behavior:'smooth',block:'start'});return}
   if(a==='ownmore'){V.ownCap=(V.ownCap||150)+300;render(true);return}
   if(a==='dtfold'){V.fold.lgDT=true;render(true);var dc=document.querySelector('[data-fold=lgDT]');if(dc&&dc.scrollIntoView)dc.scrollIntoView();return}
