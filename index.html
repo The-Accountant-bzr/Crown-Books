@@ -946,7 +946,7 @@ function startNewBook(S,date,cbOpen){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2027-01-01.4';
+var APP_VERSION='2027-01-01.5';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -1748,7 +1748,6 @@ function balList(){
    +'<table class="tbal tend"><tr><td>Total OUT</td><td class="n oo">'+money2(to,c)+'</td></tr><tr><td>Total IN</td><td class="n ii">'+money2(ti,c)+'</td></tr></table><div class="tnet">OUT minus IN <b class="'+(to-ti>0?'oo':'ii')+'">'+(to-ti<0?'−':'')+money2(Math.abs(r2(to-ti)),c)+'</b></div></div>';
   return h
 }
-function fds(d){var s=fd(d);return String(d).slice(0,4)===todayDubai().slice(0,4)?s.slice(0,6):s.replace(/-(\d\d)(\d\d)$/,'-$2')}
 /* statement date cell: day and month on one line, the year below it (small) when it is not this year, so it never runs into the next column */
 function fdsH(d){var s=fd(d);return esc(s.slice(0,6))+(String(d).slice(0,4)!==todayDubai().slice(0,4)?'<span class="yr">'+esc(String(d).slice(0,4))+'</span>':'')}
 function rowCls(date,i){return(isClosed(date)?'':'live ')+(i%2?'alt':'')}
@@ -2040,16 +2039,113 @@ function xCopy(kind,from,to,label){
   function shown(){modal('<h3>Copy for Excel · '+esc(label)+'</h3><div class="mute">Select all and copy, then paste into the first empty row of the matching sheet.</div><textarea id="xlTxt" style="width:100%;height:180px;font-size:11px">'+esc(txt)+'</textarea>',null,null,'Close');setTimeout(function(){var t=$('xlTxt');if(t){t.focus();t.select()}},50)}
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(function(){toast(rows.length+' rows copied. Paste into the "'+label+'" sheet.')}).catch(shown);else shown()
 }
+/* ---------- Excel book (.xlsx) built inside the phone: one tap, opens in Excel looking like the app ---------- */
+function xlsxZip(files){/* files: [{name, text}] stored (no compression) */
+  var enc=new TextEncoder(),parts=[],cen=[],off=0;
+  function u16(n){return[n&255,(n>>8)&255]}function u32(n){return[n&255,(n>>8)&255,(n>>16)&255,(n>>>24)&255]}
+  files.forEach(function(f){var nm=enc.encode(f.name),data=enc.encode(f.text),crc=parseInt(crc32(data),16)>>>0;
+    var h=[].concat([0x50,0x4b,3,4],u16(20),u16(0x0800),u16(0),u16(0),u16(0x21),u32(crc),u32(data.length),u32(data.length),u16(nm.length),u16(0));
+    parts.push(new Uint8Array(h),nm,data);
+    cen.push(new Uint8Array([].concat([0x50,0x4b,1,2],u16(20),u16(20),u16(0x0800),u16(0),u16(0),u16(0x21),u32(crc),u32(data.length),u32(data.length),u16(nm.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(off))),nm);
+    off+=h.length+nm.length+data.length});
+  var cs=0;cen.forEach(function(x){cs+=x.length});
+  var end=new Uint8Array([].concat([0x50,0x4b,5,6],u16(0),u16(0),u16(files.length),u16(files.length),u32(cs),u32(off),u16(0)));
+  return new Blob(parts.concat(cen,[end]),{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
+}
+function xlsxBook(m){
+  var from=m+'-01',to=lastDayOf(m),mon=fd(from).slice(3),sheets=[];
+  function X(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'')}
+  function col(i){var s='';i++;while(i>0){var r=(i-1)%26;s=String.fromCharCode(65+r)+s;i=Math.floor((i-1)/26)}return s}
+  /* styles: 0 text, 1 header, 2 number, 3 OUT (red), 4 IN (green), 5 bold, 6 balance (minus red), 7 title, 8 section, 9 grey label, 10 grey balance, 11 muted, 12 grey OUT, 13 grey IN, 14 amber text, 15 amber OUT, 16 amber IN, 17 amber balance */
+  function sheet(name,widths,rows,freeze){sheets.push({name:name,widths:widths,rows:rows,freeze:freeze})}
+  function sheetXml(sh){var x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0">'+(sh.freeze?'<pane ySplit="'+sh.freeze+'" topLeftCell="A'+(sh.freeze+1)+'" activePane="bottomLeft" state="frozen"/>':'')+'</sheetView></sheetViews><cols>'
+      +sh.widths.map(function(w,i){return'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>'}).join('')+'</cols><sheetData>';
+    sh.rows.forEach(function(r,ri){x+='<row r="'+(ri+1)+'">';var nc=Math.max((r.c||[]).length,(r.s||[]).length);for(var ci=0;ci<nc;ci++){var v=(r.c||[])[ci];if(v==null||v===''){if(r.s&&r.s[ci]>=8&&r.s[ci]!==11)x+='<c r="'+col(ci)+(ri+1)+'" s="'+r.s[ci]+'"/>';continue}var st=(r.s&&r.s[ci]!=null)?r.s[ci]:(typeof v==='number'?2:0),ref=col(ci)+(ri+1);
+        if(typeof v==='number')x+='<c r="'+ref+'" s="'+st+'"><v>'+v+'</v></c>';else x+='<c r="'+ref+'" s="'+st+'" t="inlineStr"><is><t xml:space="preserve">'+X(v)+'</t></is></c>'}x+='</row>'});
+    return x+'</sheetData><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup orientation="portrait" fitToWidth="1" fitToHeight="0"/></worksheet>'}
+  function D(d){return fd(d)}
+  function live(d){return !isClosed(d)}
+  function amtRow(d,a,b,o,i,bl,extra){var L=live(d);return{c:[D(d),a,b,o||'',i||''].concat(bl==null?[]:[bl]).concat(extra||[]),s:[L?14:0,L?14:5,L?14:0,L?15:3,L?16:4,L?17:6,L?14:11]}}
+  var ps=profitSummary(S,from,to),cl=aedDay(to).close,cb=crownCashLedger();
+  /* 1 Summary */
+  var sr=[{c:['CROWN · '+mon],s:[7]},{c:['Made by the Crown app on '+fd(todayDubai())+'. Figures as in the app.'],s:[11]},{c:[]},
+    {c:['Profit this month','AED'],s:[1,1]},{c:['Deals profit',ps.deal]},{c:['DT profit',ps.dt]},{c:['Commission',ps.comm]},{c:['Less expenses',ps.exp?-ps.exp:0],s:[0,3]},{c:['Net profit',ps.net],s:[5,6]},{c:[]},
+    {c:['Position at '+fd(to),''],s:[1,1]},{c:['Cash in the drawer (AED)',cl]},{c:['DT wallet',(function(){var v=S.open.DT||0;S.moves.forEach(function(x){if(x.cur==='DT'&&x.pos&&x.date<=to)v+=x.dir==='in'?x.qty:-x.qty});return r2(v)})()]},{c:['RESERVE (AED)',bal(S,'RESERVE','AED',to)],s:[0,6]},{c:["Crown's book (AED)",cb.rows.filter(function(r){return r.date<=to}).reduce(function(s,r){return r.bal},cb.open)],s:[0,6]},{c:[]}];
+  var odm={};S.post.forEach(function(p){if(p.date>=from&&p.date<=to&&live(p.date)){var bk=blockById(S,p.grp);if(!bk||bk.type!=='monthclose')odm[p.date]=1}});S.moves.forEach(function(x){if(x.grp!==0&&x.date>=from&&x.date<=to&&live(x.date))odm[x.date]=1});var od=Object.keys(odm).sort().map(fd);
+  if(od.length){sr.push({c:['Days not closed yet: '+od.length],s:[14]});for(var oi=0;oi<od.length;oi+=6)sr.push({c:[od.slice(oi,oi+6).join(', ')],s:[11]})}else sr.push({c:['All days of the month are closed.'],s:[11]});
+  if(S.months&&S.months[m])sr.push({c:['Month closed on '+fd(new Date(S.months[m].at).toISOString().slice(0,10))],s:[11]});
+  sheet('Summary',[34,16],sr,0);
+  /* 2 Trial Balance */
+  var tb=[{c:['TRIAL BALANCE · '+fd(to)],s:[7]},{c:['Code','Type','AED OUT','AED IN','INR OUT','INR IN'],s:[1,1,1,1,1,1]}],T=[0,0,0,0];
+  Object.keys(S.accounts).sort().forEach(function(k){var a=S.accounts[k],ae=a.cur.indexOf('AED')>=0?bal(S,k,'AED',to):0,ie=a.cur.indexOf('INR')>=0?bal(S,k,'INR',to):0;if(Math.abs(ae)<0.005&&Math.abs(ie)<0.005)return;
+    var v=[ae<0?-ae:'',ae>0?ae:'',ie<0?-ie:'',ie>0?ie:''];v.forEach(function(x,i){if(x)T[i]+=x});tb.push({c:[k,a.type].concat(v.map(function(x){return x?r2(x):''})),s:[5,11,3,4,3,4]})});
+  tb.push({c:['Total','',r2(T[0]),r2(T[1]),r2(T[2]),r2(T[3])],s:[9,9,12,13,12,13]});
+  tb.push({c:['Cash in the drawer (AED)','',cl>=0?'':-cl,cl>0?cl:''],s:[11,11,2,2]});
+  sheet('Trial Balance',[16,11,14,14,15,15],tb,2);
+  /* 3 Ledgers */
+  var lg=[{c:['LEDGERS · '+mon],s:[7]},{c:['Amber rows: day not closed yet. Balance: minus = they owe Crown (OUT).'],s:[11]}];
+  Object.keys(S.accounts).sort().forEach(function(k){S.accounts[k].cur.forEach(function(cu){var st=statement(S,k,cu,from,to);if(!st.rows.length&&Math.abs(st.open)<0.005)return;
+    lg.push({c:[]});lg.push({c:[k+' · '+cu+' · '+S.accounts[k].type],s:[8,8,8,8,8]});lg.push({c:['Date','Narration','OUT','IN','Balance'],s:[1,1,1,1,1]});
+    var tO=st.open<0?-st.open:0,tI=st.open>0?st.open:0;lg.push({c:['Opening','',tO||'',tI||'',st.open],s:[9,9,12,13,10]});
+    st.rows.forEach(function(r){tO+=r.out;tI+=r.inn;var L=live(r.date);lg.push({c:[D(r.date),r.narr||'',r.out||'',r.inn||'',r.bal],s:[L?14:0,L?14:0,L?15:3,L?16:4,L?17:6]})});
+    lg.push({c:['Closing','',r2(tO),r2(tI),st.close],s:[9,9,12,13,10]})})});
+  sheet('Ledgers',[12,46,13,13,14],lg,0);
+  /* 4 AED Cash Book */
+  var ac=[{c:['AED CASH BOOK · '+mon],s:[7]},{c:['Date','Code','Narration','OUT','IN','Balance'],s:[1,1,1,1,1,1]}];
+  aedDays().ds.filter(function(d){return d>=from&&d<=to}).forEach(function(d){var a=aedDay(d),run=a.open;ac.push({c:[D(d)+(live(d)?'  (not closed)':'  · closed'),'','Opening','','',a.open],s:[8,8,8,8,8,10]});
+    a.rows.forEach(function(mv){var b=blockById(S,mv.grp),cash=b&&b.type==='aedcash',code,narr;if(cash){var p=postsOfGrp(S,mv.grp)[0]||{};code=p.acct;narr=p.narr}else{code=findAcct(S,mv.name)||mv.name||'';narr=mv.narr}
+      run=r2(run+(mv.dir==='in'?mv.qty:-mv.qty));ac.push(amtRow(d,code,narr||'',mv.dir==='out'?mv.qty:'',mv.dir==='in'?mv.qty:'',run))});
+    ac.push({c:['','','Closing',a.tout||'',a.tin||'',a.close],s:[9,9,9,12,13,10]})});
+  sheet('AED Cash Book',[20,14,36,13,13,14],ac,2);
+  /* 5 INR Cash Book */
+  var ic=[{c:['INR CASH BOOK · '+mon],s:[7]},{c:['Date','#','Account','Narration','OUT','IN'],s:[1,1,1,1,1,1]}];
+  var days={};S.blocks.forEach(function(b){if(b.type==='inrcash'&&b.date>=from&&b.date<=to)days[b.date]=1});
+  Object.keys(days).sort().forEach(function(d){var n=0,L=live(d);blocksOn(S,d).filter(function(b){return b.type==='inrcash'}).forEach(function(b){n++;postsOfGrp(S,b.id).slice().sort(function(x,y){return x.id-y.id}).forEach(function(p,j){
+      ic.push({c:[j?'':D(d),j?'':n,p.acct,p.narr||'',p.dir==='out'?p.amt:'',p.dir==='in'?p.amt:''],s:[L?14:0,L?14:0,L?14:5,L?14:(p.k?11:0),L?15:3,L?16:4]})})});
+    var dy=inrDay(d);ic.push({c:['','','Total '+fd(d),'',dy.out,dy.inn],s:[9,9,9,9,12,13]})});
+  sheet('INR Cash Book',[13,5,16,36,14,14],ic,2);
+  /* 6 Deals */
+  var dl=[{c:['DEALS · '+mon],s:[7]},{c:['Date','Group','Code','Name','Volume','Op','Rate','P/V','Message date'],s:[1,1,1,1,1,1,1,1,1]}];
+  xRows('deals',from,to).forEach(function(r){dl.push({c:[D(r[0])].concat(r.slice(1).map(function(v,i){return(i===3||i===5)&&v!==''&&!isNaN(+v)?+v:v})),s:[live(r[0])?14:0]})});
+  sheet('Deals',[13,7,14,18,12,5,10,5,14],dl,2);
+  /* 7 Crown's book */
+  var cr=[{c:["CROWN'S BOOK · "+mon+' (cash day)'],s:[7]},{c:['Date','Account · narration','OUT','IN','Balance'],s:[1,1,1,1,1]}],cop=cb.open;cb.rows.forEach(function(r){if(r.date<from)cop=r.bal});
+  cr.push({c:['Opening','','','',cop],s:[9,9,9,9,10]});cb.rows.forEach(function(r){if(r.date<from||r.date>to)return;var L=live(r.date);cr.push({c:[D(r.date),r.narr,r.d<0?-r.d:'',r.d>0?r.d:'',r.bal],s:[L?14:0,L?14:0,L?15:3,L?16:4,L?17:6]})});
+  sheet("Crown's Book",[13,44,13,13,14],cr,2);
+  /* 8 Postings */
+  var po=[{c:['Date','Code','Cur','OUT','IN','Narration','Source'],s:[1,1,1,1,1,1,1]}];
+  xRows('post',from,to).forEach(function(r){po.push({c:[D(r[0]),r[1],r[2],r[3]===''?'':+r[3],r[4]===''?'':+r[4],r[5],r[6]],s:[0,5,0,3,4,0,11]})});
+  sheet('Postings',[13,14,6,13,13,40,12],po,1);
+  var styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+   +'<numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00"/><numFmt numFmtId="165" formatCode="#,##0.00;[Red]-#,##0.00"/></numFmts>'
+   +'<fonts count="7"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><sz val="10"/><color rgb="FFC0392B"/><name val="Arial"/></font><font><sz val="10"/><color rgb="FF1E8E4E"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="14"/><color rgb="FF1F4FD8"/><name val="Arial"/></font><font><i/><sz val="9"/><color rgb="FF6B7280"/><name val="Arial"/></font></fonts>'
+   +'<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F4FD8"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEFC"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF1F3F6"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFDEBC8"/></patternFill></fill></fills>'
+   +'<borders count="2"><border/><border><bottom style="thin"><color rgb="FFE2E5EA"/></bottom></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="18">'
+   +['0,0,0,1','0,1,2,0','164,0,0,1','164,2,0,1','164,3,0,1','0,4,0,1','165,4,0,1','0,5,0,0','0,4,3,0','0,4,4,0','165,4,4,0','0,6,0,0','164,2,4,0','164,3,4,0','0,0,5,1','164,2,5,1','164,3,5,1','165,4,5,1'].map(function(t){var q=t.split(',');return'<xf numFmtId="'+q[0]+'" fontId="'+q[1]+'" fillId="'+q[2]+'" borderId="'+q[3]+'" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>'}).join('')
+   +'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  var files=[{name:'[Content_Types].xml',text:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map(function(s,i){return'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'}).join('')+'</Types>'},
+    {name:'_rels/.rels',text:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'},
+    {name:'xl/workbook.xml',text:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+sheets.map(function(s,i){return'<sheet name="'+X(s.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>'}).join('')+'</sheets></workbook>'},
+    {name:'xl/_rels/workbook.xml.rels',text:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+sheets.map(function(s,i){return'<Relationship Id="rId'+(i+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>'}).join('')+'<Relationship Id="rId'+(sheets.length+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'},
+    {name:'xl/styles.xml',text:styles}].concat(sheets.map(function(s,i){return{name:'xl/worksheets/sheet'+(i+1)+'.xml',text:sheetXml(s)}}));
+  return xlsxZip(files)
+}
+function xlsxDownload(m){
+  var blob;try{blob=xlsxBook(m)}catch(e){toast('Could not make the Excel book: '+e.message);return}
+  var name='Crown '+fd(m+'-01').slice(3)+'.xlsx',f=new File([blob],name,{type:blob.type});
+  function dl(){var a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);document.body.removeChild(a)},1500);toast('Excel book saved: '+name)}
+  if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f],title:name}).then(function(){toast('Excel book shared')}).catch(function(e){if(e&&e.name!=='AbortError')dl()});else dl()
+}
 function excelCard(d){
   var cm=d.slice(0,7),ms=[],t=new Date(cm+'-01T00:00:00Z');for(var i=0;i<3;i++){ms.push(t.toISOString().slice(0,7));t.setUTCMonth(t.getUTCMonth()-1)}
   var m=V.xlM&&ms.indexOf(V.xlM)>=0?V.xlM:cm,f=m+'-01',l=lastDayOf(m);if(m!==cm)d=l;
   var chips='<div class="chips" style="margin-bottom:8px">'+ms.slice().reverse().map(function(k){return'<button type="button" class="chip'+(k===m?' on':'')+'" data-act="xlm" data-v="'+k+'">'+esc(fd(k+'-01').slice(3))+'</button>'}).join('')+'</div>';
   function b(k,l2,from,to){return'<button class="btn sec sm" data-act="xcopy" data-v="'+k+'|'+from+'|'+to+'|'+l2+'">'+l2+'</button>'}
-  return chips+'<div class="mute">One Excel book per month. Start of the month: paste Chart of Accounts once. Every day: paste the four day sheets into the first empty row. The Ledger and Trial Balance sheets then work by themselves.</div>'
+  return chips+'<button class="btn" data-act="xlsx" data-v="'+m+'">⬇ Excel book for '+esc(fd(f).slice(3))+'</button><div class="mute" style="margin:6px 0 12px">One tap. Opens in Excel looking like the app: Summary, Trial Balance, every Ledger, AED and INR Cash Books, Deals, Crown\'s Book and Postings. Amber rows = days not closed yet. Nothing to paste.</div><details><summary class="mute">Copy and paste sheet by sheet (old way)</summary>'+'<div class="mute">One Excel book per month. Start of the month: paste Chart of Accounts once. Every day: paste the four day sheets into the first empty row. The Ledger and Trial Balance sheets then work by themselves.</div>'
    +'<div style="margin-top:10px"><b>Start of '+esc(fd(f).slice(3))+'</b></div><div style="margin-top:6px">'+b('chart','Chart of Accounts',f,l)+'</div>'
    +(m===cm?'<div style="margin-top:10px"><b>'+esc(fd(d))+'</b></div><div class="two" style="margin-top:6px">'+b('aed','AED Cash Book',d,d)+b('inr','INR Cash Book',d,d)+'</div><div class="two" style="margin-top:6px">'+b('deals','Deals',d,d)+b('post','Postings',d,d)+'</div>'
      :'<div style="margin-top:10px"><b>Whole of '+esc(fd(f).slice(3))+'</b></div><div class="two" style="margin-top:6px">'+b('aed','AED Cash Book',f,l)+b('inr','INR Cash Book',f,l)+'</div><div class="two" style="margin-top:6px">'+b('deals','Deals',f,l)+b('post','Postings',f,l)+'</div>')
-   +'<div style="margin-top:10px"><b>Missed some days?</b></div><div style="margin-top:6px">'+b('post','Postings for all of '+esc(fd(f).slice(3)),f,l)+'</div>'
+   +'<div style="margin-top:10px"><b>Missed some days?</b></div><div style="margin-top:6px">'+b('post','Postings for all of '+esc(fd(f).slice(3)),f,l)+'</div></details>'
 }
 function renderDay(){
   var d=V.date,ym=monthOf(d),pt=profitTotals(S,ym+'-01',ym+'-31'),pd=profitTotals(S,d,d);
@@ -2412,7 +2508,7 @@ function driveCard(){
 /* ----- Boss's phone: view only. It loads the newest backup from Crown's Drive; nothing typed here, nothing sent back. ----- */
 function isViewer(){try{return localStorage.getItem('crown.role')==='boss'}catch(e){return false}}
 var VW={busy:false,file:null,msg:''};
-var VIEW_OK={xlm:1,ownday:1,inrimg:1,ownmore:1,crownown:1,xcopy:1,mcpick:1,fold:1,openacct:1,stcur:1,stper:1,stmore:1,tbcur:1,tbsort:1,azp:1,dayview:1,findday:1,fndsrc:1,fndmore:1,sheetimg:1,stimg:1,dtfold:1,chdate:1,gotoday:1,settings:1,pick:1,vwrefresh:1,role:1,inrall:1,lock:1};
+var VIEW_OK={xlsx:1,xlm:1,ownday:1,inrimg:1,ownmore:1,crownown:1,xcopy:1,mcpick:1,fold:1,openacct:1,stcur:1,stper:1,stmore:1,tbcur:1,tbsort:1,azp:1,dayview:1,findday:1,fndsrc:1,fndmore:1,sheetimg:1,stimg:1,dtfold:1,chdate:1,gotoday:1,settings:1,pick:1,vwrefresh:1,role:1,inrall:1,lock:1};
 function viewerBar(){
   if(!isViewer())return'';
   var c=drCfg(),t=c.vwAt?new Date(c.vwAt).toLocaleString('en-GB',{timeZone:'Asia/Dubai',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';
@@ -2520,6 +2616,7 @@ document.addEventListener('click',function(e){
   if(a==='inrimg'){inrPicture();return}
   if(a==='newbook'){newBookGo();return}
   if(a==='xlm'){V.xlM=v;render(true);return}
+  if(a==='xlsx'){xlsxDownload(v);return}
   if(a==='aedsave'){aedSave();return}
   if(a==='inrsave'){inrSave();return}
   if(a==='inrri'){var d=inrForm(),n=v[0],r=v[1];d['c'+n+'ri']=d['c'+n+'ri']===r?'':r;[].forEach.call(document.querySelectorAll('[data-act=inrri]'),function(x){var w=x.getAttribute('data-v');if(w[0]===n)x.classList.toggle('on',d['c'+n+'ri']===w[1])});return}
