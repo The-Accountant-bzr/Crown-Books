@@ -960,7 +960,7 @@ function startNewBook(S,date,cbOpen){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2027-01-02.1';
+var APP_VERSION='2027-01-02.2';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -2011,7 +2011,10 @@ function monthCard(){
   var today=todayDubai(),cur=today.slice(0,7),list=[];
   var t=new Date(cur+'-01T00:00:00Z');for(var i=1;i<=3;i++){t.setUTCMonth(t.getUTCMonth()-1);list.push(t.toISOString().slice(0,7))}
   Object.keys(S.months||{}).forEach(function(k){if(list.indexOf(k)<0)list.push(k)});list.sort().reverse();
-  var m=V.mcM||list.filter(function(k){return !(S.months&&S.months[k])}).slice(-1)[0]||list[0];
+  /* only months that have entries (or are closed) can be picked; empty months before the first entry are skipped */
+  var hasM={};S.post.forEach(function(p){var bk=blockById(S,p.grp);if(!bk||bk.type!=='monthclose')hasM[p.date.slice(0,7)]=1});
+  list=list.filter(function(k){return hasM[k]||(S.months&&S.months[k])});if(!list.length)return'<div class="mute">No month with entries to close yet.</div>';
+  var m=V.mcM&&list.indexOf(V.mcM)>=0?V.mcM:(list.filter(function(k){return !(S.months&&S.months[k])&&hasM[k]}).slice(-1)[0]||list[0]);
   var h='<div class="chips">'+list.slice(0,6).map(function(k){return'<button type="button" class="chip'+(k===m?' on':'')+'" data-act="mcpick" data-v="'+k+'">'+esc(fd(k+'-01').slice(3))+(S.months&&S.months[k]?' ✓':'')+'</button>'}).join('')+'</div>';
   var x=S.months&&S.months[m];
   if(x){
