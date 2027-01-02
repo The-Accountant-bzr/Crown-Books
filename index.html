@@ -921,23 +921,37 @@ function planNewBook(S,date){
   S.post.forEach(function(p){var bk=blockById(S,p.grp);if(bk&&bk.type==='monthclose')return;if(p.date<date&&!(S.closed&&S.closed[p.date]))open[p.date]=1});
   S.moves.forEach(function(m){if(m.grp===0)return;if(m.date<date&&!(S.closed&&S.closed[m.date]))open[m.date]=1});
   var od=Object.keys(open).sort();if(od.length)P.errors.push({m:'Close these days first: '+od.map(fd).join(', ')});
-  var later=S.post.some(function(p){return p.date>=date})||S.moves.some(function(m){return m.date>=date});
-  if(later)P.errors.push({m:'There are entries on or after '+fd(date)+'. A new book must start before any of its entries.'});
+  /* entries already made on or after the start date move into the new book as they are */
+  var lb={};S.blocks.forEach(function(b){if(b.date>=date&&b.type!=='monthclose')lb[b.id]=1});P.later=Object.keys(lb).length;
+  var odd=S.post.some(function(p){return p.date>=date&&!lb[p.grp]})||S.moves.some(function(m){return m.grp!==0&&m.date>=date&&!lb[m.grp]})||S.post.some(function(p){return p.date<date&&lb[p.grp]})||S.moves.some(function(m){return m.date<date&&lb[m.grp]});
+  if(odd)P.errors.push({m:'Some group has entries on both sides of '+fd(date)+'. Check the entries around that date.'});
   var pm=prev.slice(0,7),has=S.post.some(function(p){return p.date.slice(0,7)===pm});
   if(has&&!(S.months&&S.months[pm]))P.errors.push({m:'Close the month '+pm+' first (Day tab, Month end), so its profit is in RESERVE.'});
   P.ok=!P.errors.length;P.date=date;P.prev=prev;return P
 }
 function startNewBook(S,date,cbOpen){
   var P=planNewBook(S,date);if(!P.ok)return P;
-  var N=newState(),f=fifo(S);
-  Object.keys(S.accounts).forEach(function(k){var a=S.accounts[k],o={};a.cur.forEach(function(cu){var b=bal(S,k,cu);if(Math.abs(b)>=0.005)o[cu]=r2(b)});
+  var S0=importJSON(exportJSON(S)).ok,keep={};S.blocks.forEach(function(b){if(b.date>=date&&b.type!=='monthclose')keep[b.id]=1});
+  S0.blocks=S0.blocks.filter(function(b){return !keep[b.id]});S0.post=S0.post.filter(function(p){return !keep[p.grp]});S0.moves=S0.moves.filter(function(m){return !keep[m.grp]});S0.profits=(S0.profits||[]).filter(function(x){return !keep[x.grp]});S0.rev=(S0.rev||0)+1;
+  var N=newState(),f=fifo(S0);N.seq=Math.max(S.seq||1,N.seq);
+  Object.keys(S.accounts).forEach(function(k){var a=S.accounts[k],o={};a.cur.forEach(function(cu){var b=bal(S0,k,cu);if(Math.abs(b)>=0.005)o[cu]=r2(b)});
     N.accounts[k]={code:k,type:a.type,cur:a.cur.slice(),aliases:(a.aliases||[]).slice(),rtl:!!a.rtl,open:o};if(a.cbk!=null)N.accounts[k].cbk=a.cbk});
-  N.open={AED:stockPos(S,'AED'),DT:stockPos(S,'DT')};
+  N.open={AED:stockPos(S0,'AED'),DT:stockPos(S0,'DT')};
   ['AED','DT'].forEach(function(cu){f.left[cu].forEach(function(l){if(!(l.rem>TOL)||!(isFinite(l.rate)&&l.rate>0))return;
-    N.moves.push({id:N.seq++,grp:0,date:P.prev,cur:cu,dir:'in',qty:r2(l.rem),rate:l.rate,layer:true,consume:false,pos:false,name:l.name||'opening stock',viaAed:false,xr:null,narr:'Opening stock carried'+(l.date>'0001'?' from '+fd(l.date):'')+' @ '+l.rate})})});
+    N.moves.push({id:0,grp:0,date:P.prev,cur:cu,dir:'in',qty:r2(l.rem),rate:l.rate,layer:true,consume:false,pos:false,name:l.name||'opening stock',viaAed:false,xr:null,narr:'Opening stock carried'+(l.date>'0001'?' from '+fd(l.date):'')+' @ '+l.rate})})});
   N.places=(S.places||N.places).slice();N.openDate=date;N.closed[P.prev]=1;
+  /* the entries already made from the start date on come along unchanged */
+  S.blocks.forEach(function(b){if(keep[b.id])N.blocks.push(JSON.parse(JSON.stringify(b)))});
+  S.post.forEach(function(p){if(keep[p.grp])N.post.push(JSON.parse(JSON.stringify(p)))});
+  S.moves.forEach(function(m){if(keep[m.grp])N.moves.push(JSON.parse(JSON.stringify(m)))});
+  (S.profits||[]).forEach(function(x){if(keep[x.grp])N.profits.push(JSON.parse(JSON.stringify(x)))});
+  N.rates=(S.rates||[]).slice();N.dayRate=JSON.parse(JSON.stringify(S.dayRate||{}));
+  Object.keys(S.closed||{}).forEach(function(d){if(d>=date)N.closed[d]=S.closed[d]});
+  N.where={};Object.keys(S.where||{}).forEach(function(d){if(d>=date)N.where[d]=S.where[d]});
+  if(S.ownChk){N.ownChk={};Object.keys(S.ownChk).forEach(function(d){if(d>=date)N.ownChk[d]=S.ownChk[d]})}
+  N.moves.filter(function(m){return m.grp===0}).forEach(function(m){m.id=N.seq++});
   if(cbOpen!=null)N.cbAnchor={date:date,open:r2(cbOpen),at:Date.now()};
-  N.prevBook={until:P.prev,from:(S.post.map(function(p){return p.date}).sort()[0])||null,at:Date.now(),posts:S.post.length};
+  N.prevBook={until:P.prev,from:(S0.post.map(function(p){return p.date}).sort()[0])||null,at:Date.now(),posts:S0.post.length,carried:N.post.length};
   N.bak=0;N.chg=1;
   P.state=N;P.stock={AED:f.left.AED.reduce(function(s,l){return s+l.rem},0),DT:f.left.DT.reduce(function(s,l){return s+l.rem},0)};return P
 }
@@ -946,7 +960,7 @@ function startNewBook(S,date,cbOpen){
 <script>
 'use strict';
 /* ===== Crown screens ===== */
-var APP_VERSION='2027-01-01.5';
+var APP_VERSION='2027-01-02.1';
 var KEY='crown.v1';
 var S=loadState();
 var V={tab:'deals',date:todayDubai(),blocks:[],plans:[],aed:{dir:''},inr:{},fold:(function(){try{return JSON.parse(localStorage.getItem('crown.fold')||'{}')||{}}catch(e){return{}}})(),unlock:false,pinned:false,dayView:'',stmt:{acct:'',cur:'AED',per:'all',from:'',to:''},msg:''};
@@ -2206,10 +2220,10 @@ function newBookCard(){
 }
 function newBookGo(){
   var d=$('nbDate')?$('nbDate').value:nbDate();V.nbDate=d;var P=planNewBook(S,d);if(!P.ok){render(true);return}
-  var cb=crownCashLedger().close;
+  var CL=crownCashLedger(),cb=CL.open;CL.rows.forEach(function(r){if(r.date<d)cb=r.bal});
   modal('<h3>Start the new book on '+esc(fd(d))+'?</h3><div class="rb">1. The whole old book is saved as an archive file. <b>Keep that file.</b> It is also kept inside this phone.</div>'
-   +'<div class="rb">2. All entries until '+esc(fd(P.prev))+' leave this app. Each account keeps its code, names and type, and its closing balance becomes its opening.</div>'
-   +'<div class="rb">3. Office cash '+money2(stockPos(S,'AED'),'AED')+' and DT wallet '+money2(stockPos(S,'DT'),'DT')+' carry over. Stock still held keeps its cost.</div>'
+   +'<div class="rb">2. All entries until '+esc(fd(P.prev))+' leave this app. Each account keeps its code, names and type, and its closing balance on '+esc(fd(P.prev))+' becomes its opening.</div>'+(P.later?'<div class="rb">The '+P.later+' group'+(P.later===1?'':'s')+' already entered from '+esc(fd(d))+' on stay in the new book as they are.</div>':'')
+   +'<div class="rb">3. Office cash and the DT wallet on '+esc(fd(P.prev))+' carry over. Stock still held keeps its cost.</div>'
    +'<div class="rb">4. Crown\'s book starts at '+signed(cb,'AED')+'.</div>'
    +'<div class="flag warn">After this, open Opening balances below, unlock, and correct every account to the counted figure.</div>','Save archive and start',function(){
     var old=exportJSON(S),name='crown-archive-until-'+P.prev+'.txt';
